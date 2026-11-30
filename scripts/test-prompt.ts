@@ -1,4 +1,5 @@
-import { readOpenCodePrompt } from '../src/prompt.js';
+import { readOpenCodePrompt, interactiveSelect } from '../src/prompt.js';
+import { askToolConfirmation } from '../src/ui.js';
 
 /**
  * Regression tests for the interactive prompt input handling.
@@ -15,12 +16,14 @@ const stdout: any = process.stdout;
 
 let failures = 0;
 
+const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+
 function check(name: string, ok: boolean, detail?: unknown): void {
-  console.log(`${ok ? 'PASS' : 'FAIL'} - ${name}`);
+  originalStdoutWrite(`${ok ? 'PASS' : 'FAIL'} - ${name}\n`);
   if (!ok) {
     failures++;
     if (detail !== undefined) {
-      console.log('       ', detail);
+      originalStdoutWrite(`        ${typeof detail === 'string' ? detail : JSON.stringify(detail)}\n`);
     }
   }
 }
@@ -78,6 +81,97 @@ async function runCase(testCase: PromptCase): Promise<void> {
   }
 }
 
+type SelectCase = {
+  name: string;
+  chunks: Array<{ data: string; delayMs?: number }>;
+  expected: 'yes' | 'all' | 'no' | null;
+  useToolConfirmation?: boolean;
+};
+
+const selectCases: SelectCase[] = [
+  {
+    name: 'interactiveSelect: standard Down arrow selects Yes to ALL',
+    chunks: [{ data: '\x1b[B' }, { data: '\r' }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: SS3 Down arrow (\\x1bOB) selects Yes to ALL',
+    chunks: [{ data: '\x1bOB' }, { data: '\r' }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: modified/Kitty CSI Down arrow (\\x1b[1;2B / \\x1b[1;65B) selects Yes to ALL',
+    chunks: [{ data: '\x1b[1;65B' }, { data: '\x1b[13u' }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: split escape sequence (\\x1b then [B) selects Yes to ALL instead of cancelling',
+    chunks: [{ data: '\x1b' }, { data: '[B', delayMs: 12 }, { data: '\r', delayMs: 12 }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: win32-input-mode Down key-down + key-up + Enter selects Yes to ALL',
+    chunks: [
+      { data: '\x1b[40;80;0;1;0;1_' },
+      { data: '\x1b[40;80;0;0;0;1_' },
+      { data: '\x1b[13;28;13;1;0;1_' },
+    ],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: Right/Left arrows navigate options without cancelling',
+    chunks: [{ data: '\x1bOC' }, { data: '\x1bOC' }, { data: '\x1bOD' }, { data: '\r' }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: lone Escape cancels cleanly after timeout',
+    chunks: [{ data: '\x1b' }],
+    expected: null,
+  },
+  {
+    name: 'askToolConfirmation: Down arrow + Enter approves ALL actions',
+    chunks: [{ data: '\x1b[B' }, { data: '\n' }],
+    expected: 'all',
+    useToolConfirmation: true,
+  },
+];
+
+async function runSelectCase(testCase: SelectCase): Promise<void> {
+  const selectPromise = testCase.useToolConfirmation
+    ? askToolConfirmation('write_file', 'Create temp.txt')
+    : interactiveSelect<'yes' | 'all' | 'no'>({
+        message: 'Allow IUB CLI to execute this action?',
+        options: [
+          { value: 'yes', label: 'Yes, execute this action' },
+          { value: 'all', label: 'Yes to ALL actions (Auto-approve for this session)' },
+          { value: 'no', label: 'No, cancel / reject this action' },
+        ],
+      });
+
+  let elapsed = 10;
+  for (const chunk of testCase.chunks) {
+    elapsed += chunk.delayMs ?? 2;
+    const at = elapsed;
+    setTimeout(() => {
+      stdin.emit('data', Buffer.from(chunk.data, 'utf-8'));
+    }, at);
+  }
+
+  const timeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('select did not resolve within 1000ms')), 1000)
+  );
+
+  try {
+    const result = await Promise.race([selectPromise, timeout]);
+    check(testCase.name, result === testCase.expected, {
+      expected: testCase.expected,
+      actual: result,
+    });
+  } catch (err: any) {
+    check(testCase.name, false, err.message);
+  }
+}
+
 async function main(): Promise<void> {
   const saved = {
     stdinTTY: stdin.isTTY,
@@ -87,6 +181,7 @@ async function main(): Promise<void> {
     stdoutColumns: stdout.columns,
     stdoutRows: stdout.rows,
     stdoutWrite: stdout.write,
+    consoleLog: console.log,
   };
 
   Object.defineProperty(stdin, 'isTTY', { value: true, configurable: true });
@@ -102,7 +197,15 @@ async function main(): Promise<void> {
     for (const testCase of cases) {
       await runCase(testCase);
     }
+    for (const selectCase of selectCases) {
+      if (selectCase.useToolConfirmation) {
+        console.log = () => {};
+      }
+      await runSelectCase(selectCase);
+      console.log = saved.consoleLog;
+    }
   } finally {
+    console.log = saved.consoleLog;
     Object.defineProperty(stdin, 'isTTY', { value: saved.stdinTTY, configurable: true });
     Object.defineProperty(stdin, 'isRaw', { value: saved.stdinIsRaw, writable: true, configurable: true });
     stdin.setRawMode = saved.stdinSetRawMode;

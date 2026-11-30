@@ -448,6 +448,10 @@ function parseDirectoryChangeCommand(subCommand: string, currentCwd: string): st
  * Executes a command or breaks chained commands (&&, ;, newlines) into individual steps applied one by one.
  */
 async function executeSequentialCommand(command: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) {
+    return 'Action aborted by user (Escape).';
+  }
+
   // Safety confirmation check
   if (!safetySession.autoApproveAll) {
     const summary = `${chalk.gray('Shell Command:')} ${chalk.magenta.bold(command)}\n${chalk.gray('Working Directory:')} ${process.cwd()}`;

@@ -458,10 +458,172 @@ function stripTerminalControlNoise(raw: string): string {
     .replace(/\x1b\[<[0-9;]*[Mm]/g, '');
 }
 
+type TerminalControlActionType =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'home'
+  | 'end'
+  | 'page_up'
+  | 'page_down'
+  | 'enter'
+  | 'escape'
+  | 'tab'
+  | 'f2'
+  | 'backspace'
+  | 'delete'
+  | 'ctrl_c'
+  | 'newline'
+  | 'noop';
+
+type TerminalControlAction =
+  | { type: TerminalControlActionType; length: number }
+  | { type: 'char'; char: string; length: number };
+
+function isIncompleteEscapePrefix(str: string): boolean {
+  if (str === '\x1b' || str === '\x1bO') return true;
+  return /^\x1b\[[0-9;?:]*$/.test(str);
+}
+
+/**
+ * Parses ANSI CSI, SS3, Kitty keyboard protocol, rxvt, and Windows win32-input-mode
+ * escape sequences starting at `rest[0] === '\x1b'`. Returns null when `rest` is an
+ * incomplete escape prefix waiting for the rest of a split chunk.
+ */
+function parseTerminalEscape(rest: string): TerminalControlAction | null {
+  // 1. Windows Terminal / ConPTY win32-input-mode: \x1b[Vk;Sc;Uc;Kd;Cs;Rc_
+  const win32Match = rest.match(/^\x1b\[(\d+);(\d+);(\d+);([01]);(\d+);(\d+)_/);
+  if (win32Match) {
+    const length = win32Match[0].length;
+    const vk = Number(win32Match[1]);
+    const uc = Number(win32Match[3]);
+    const isKeyDown = win32Match[4] === '1';
+    const controlState = Number(win32Match[5]);
+
+    if (!isKeyDown) return { type: 'noop', length };
+    if (uc === 3 || (vk === 67 && (controlState & 0x0c) !== 0)) return { type: 'ctrl_c', length };
+    if (vk === 38) return { type: 'up', length };
+    if (vk === 40) return { type: 'down', length };
+    if (vk === 37) return { type: 'left', length };
+    if (vk === 39) return { type: 'right', length };
+    if (vk === 33) return { type: 'page_up', length };
+    if (vk === 34) return { type: 'page_down', length };
+    if (vk === 36) return { type: 'home', length };
+    if (vk === 35) return { type: 'end', length };
+    if (vk === 13) return { type: 'enter', length };
+    if (vk === 27) return { type: 'escape', length };
+    if (vk === 9) return { type: 'tab', length };
+    if (vk === 8) return { type: 'backspace', length };
+    if (vk === 46) return { type: 'delete', length };
+    if (uc >= 32) return { type: 'char', char: String.fromCodePoint(uc), length };
+    return { type: 'noop', length };
+  }
+
+  // 2. Modified Enter (Shift+Enter / Alt+Enter / Ctrl+Enter)
+  if (rest.startsWith('\x1b\x0d') || rest.startsWith('\x1b\r')) {
+    return { type: 'newline', length: 2 };
+  }
+  const kittyEnterMatch = rest.match(/^\x1b\[13(?:;(\d+)(?::\d+)?)?u/);
+  if (kittyEnterMatch) {
+    const mod = kittyEnterMatch[1] ? Number(kittyEnterMatch[1]) : 1;
+    return { type: mod > 1 ? 'newline' : 'enter', length: kittyEnterMatch[0].length };
+  }
+  const kittyEscMatch = rest.match(/^\x1b\[27(?:;[0-9:]+)?u/);
+  if (kittyEscMatch) {
+    return { type: 'escape', length: kittyEscMatch[0].length };
+  }
+  const kittyTabMatch = rest.match(/^\x1b\[9(?:;1(?::\d+)?)?u/);
+  if (kittyTabMatch) {
+    return { type: 'tab', length: kittyTabMatch[0].length };
+  }
+
+  // 3. Standard & parameterized / Kitty CSI navigation: \x1b[A, \x1b[1;2B, \x1b[1;65A, etc.
+  const csiNavMatch = rest.match(/^\x1b\[[0-9;:]*([ABCDHF])/);
+  if (csiNavMatch) {
+    const dirMap: Record<string, TerminalControlActionType> = {
+      A: 'up',
+      B: 'down',
+      C: 'right',
+      D: 'left',
+      H: 'home',
+      F: 'end',
+    };
+    return { type: dirMap[csiNavMatch[1]], length: csiNavMatch[0].length };
+  }
+
+  // 4. Rxvt lowercase CSI arrows: \x1b[a, \x1b[b, \x1b[c, \x1b[d
+  const rxvtNavMatch = rest.match(/^\x1b\[([abcd])/);
+  if (rxvtNavMatch) {
+    const dirMap: Record<string, TerminalControlActionType> = {
+      a: 'up',
+      b: 'down',
+      c: 'right',
+      d: 'left',
+    };
+    return { type: dirMap[rxvtNavMatch[1]], length: 3 };
+  }
+
+  // 5. Tilde CSI keys (PageUp/PageDown/Home/End/Delete/F2/KeypadEnter)
+  const tildeMatch = rest.match(/^\x1b\[(\d+)(?:;[0-9:]+)?~/);
+  if (tildeMatch) {
+    const code = tildeMatch[1];
+    const length = tildeMatch[0].length;
+    if (code === '5') return { type: 'page_up', length };
+    if (code === '6') return { type: 'page_down', length };
+    if (code === '1' || code === '7') return { type: 'home', length };
+    if (code === '4' || code === '8') return { type: 'end', length };
+    if (code === '3') return { type: 'delete', length };
+    if (code === '13') return { type: 'enter', length };
+    if (code === '12') return { type: 'f2', length };
+    return { type: 'noop', length };
+  }
+
+  // 6. SS3 (Application Cursor Mode): \x1bOA, \x1bOB, \x1bOC, \x1bOD, \x1bOH, \x1bOF, \x1bOM, \x1bOQ
+  const ss3Match = rest.match(/^\x1bO([A-Za-z])/);
+  if (ss3Match) {
+    const ch = ss3Match[1];
+    const ss3Map: Record<string, TerminalControlActionType> = {
+      A: 'up',
+      a: 'up',
+      B: 'down',
+      b: 'down',
+      C: 'right',
+      c: 'right',
+      D: 'left',
+      d: 'left',
+      H: 'home',
+      F: 'end',
+      M: 'enter',
+      Q: 'f2',
+    };
+    return { type: ss3Map[ch] || 'noop', length: 3 };
+  }
+
+  // 7. Any other complete CSI sequence
+  const genericCsi = rest.match(/^\x1b\[[0-9;?:]*[a-zA-Z~_]/);
+  if (genericCsi) {
+    return { type: 'noop', length: genericCsi[0].length };
+  }
+
+  // 8. Incomplete escape sequence prefix (split across data chunks)
+  if (isIncompleteEscapePrefix(rest)) {
+    return null;
+  }
+
+  // 9. Standalone Escape
+  return { type: 'escape', length: 1 };
+}
+
 let _interactiveSelectActive = false;
+let _lastInteractivePromptEndMs = 0;
 
 export function isInteractivePromptActive(): boolean {
   return _interactiveSelectActive;
+}
+
+export function wasInteractivePromptRecentlyActive(withinMs = 600): boolean {
+  return _interactiveSelectActive || Date.now() - _lastInteractivePromptEndMs < withinMs;
 }
 
 export function isDockedPromptWaiting(): boolean {
@@ -540,7 +702,7 @@ export async function interactiveSelect<T extends string = string>(
     const renderFrame = (): string => {
       updateScroll();
       const maxVisible = getMaxVisible();
-      const safeWidth = Math.max(40, termCols - 4);
+      const safeWidth = Math.max(16, termCols - 2);
       const lines: string[] = [];
       lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
 
@@ -608,11 +770,18 @@ export async function interactiveSelect<T extends string = string>(
       lastLineCount = frame.split('\n').length;
     };
 
+    let numBuffer = '';
+    let numTimeout: NodeJS.Timeout | null = null;
+    let escBuffer = '';
+    let escTimeout: NodeJS.Timeout | null = null;
+
     const cleanup = () => {
       _interactiveSelectActive = false;
+      _lastInteractivePromptEndMs = Date.now();
       process.stdin.removeListener('data', onData);
       process.stdout.removeListener('resize', onResize);
       if (numTimeout) clearTimeout(numTimeout);
+      if (escTimeout) clearTimeout(escTimeout);
       try {
         if (!wasRaw && process.stdin.isTTY) {
           process.stdin.setRawMode(false);
@@ -651,11 +820,52 @@ export async function interactiveSelect<T extends string = string>(
       draw();
     };
 
-    let numBuffer = '';
-    let numTimeout: NodeJS.Timeout | null = null;
+    const moveUp = () => {
+      cursor = (cursor - 1 + config.options.length) % config.options.length;
+    };
 
-    const onData = (buf: Buffer) => {
-      const str = stripTerminalControlNoise(buf.toString('utf-8'));
+    const moveDown = () => {
+      cursor = (cursor + 1) % config.options.length;
+    };
+
+    const applyChar = (ch: string): 'cancel' | 'confirm' | 'dirty' | 'none' => {
+      if (ch === 'q' || ch === 'Q') return 'cancel';
+      if (ch === '\r' || ch === '\n') return 'confirm';
+      if (ch === 'k' || ch === 'K' || ch === 'w' || ch === 'W') {
+        moveUp();
+        return 'dirty';
+      }
+      if (ch === 'j' || ch === 'J' || ch === 's' || ch === 'S') {
+        moveDown();
+        return 'dirty';
+      }
+      if (/^[0-9]$/.test(ch)) {
+        numBuffer += ch;
+        const target = parseInt(numBuffer, 10);
+        let changed = false;
+        if (target >= 1 && target <= config.options.length) {
+          cursor = target - 1;
+          changed = true;
+        }
+        if (numTimeout) clearTimeout(numTimeout);
+        numTimeout = setTimeout(() => {
+          numBuffer = '';
+        }, 700);
+        return changed ? 'dirty' : 'none';
+      }
+      return 'none';
+    };
+
+    const onData = (buf: Buffer | string) => {
+      if (escTimeout) {
+        clearTimeout(escTimeout);
+        escTimeout = null;
+      }
+
+      const raw = typeof buf === 'string' ? buf : buf.toString('utf-8');
+      const incoming = stripTerminalControlNoise(raw);
+      const str = escBuffer + incoming;
+      escBuffer = '';
       if (!str) return;
 
       let idx = 0;
@@ -671,121 +881,73 @@ export async function interactiveSelect<T extends string = string>(
           process.exit(0);
         }
 
-        // Arrow / Nav / Enter escape sequences
-        if (rest.startsWith('\x1b[A') || rest.startsWith('\x1bOA')) {
-          cursor = (cursor - 1 + config.options.length) % config.options.length;
-          idx += 3;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[B') || rest.startsWith('\x1bOB')) {
-          cursor = (cursor + 1) % config.options.length;
-          idx += 3;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[5~')) {
-          cursor = Math.max(0, cursor - getMaxVisible());
-          idx += 4;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[6~')) {
-          cursor = Math.min(config.options.length - 1, cursor + getMaxVisible());
-          idx += 4;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[H')) {
-          cursor = 0;
-          idx += 3;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[1~')) {
-          cursor = 0;
-          idx += 4;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[F')) {
-          cursor = config.options.length - 1;
-          idx += 3;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1b[4~')) {
-          cursor = config.options.length - 1;
-          idx += 4;
-          dirty = true;
-          continue;
-        }
-        if (rest.startsWith('\x1bOM')) {
-          confirm();
-          return;
-        }
-        if (rest.startsWith('\x1b[13~')) {
-          confirm();
-          return;
-        }
-
-        const ch = str[idx];
-
-        // Lone Escape or 'q'/'Q'
-        if (ch === '\x1b' && idx === str.length - 1) {
-          cancel();
-          return;
-        }
-        if (ch === '\x1b') {
-          // Unknown ANSI sequence chunk: consume CSI sequence cleanly
-          const csiMatch = rest.match(/^\x1b\[[0-9;]*[a-zA-Z~]/);
-          if (csiMatch) {
-            idx += csiMatch[0].length;
-            continue;
+        if (rest[0] === '\x1b') {
+          const parsed = parseTerminalEscape(rest);
+          if (parsed === null) {
+            // Buffer incomplete escape prefix so split arrow key chunks reassemble cleanly
+            escBuffer = rest;
+            escTimeout = setTimeout(() => {
+              escBuffer = '';
+              escTimeout = null;
+              cancel();
+            }, 60);
+            break;
           }
-          cancel();
-          return;
-        }
 
-        if (ch === 'q' || ch === 'Q') {
-          cancel();
-          return;
-        }
-
-        if (ch === '\r' || ch === '\n') {
-          confirm();
-          return;
-        }
-
-        if (ch === 'k' || ch === 'K' || ch === 'w' || ch === 'W') {
-          cursor = (cursor - 1 + config.options.length) % config.options.length;
-          idx += 1;
-          dirty = true;
-          continue;
-        }
-
-        if (ch === 'j' || ch === 'J' || ch === 's' || ch === 'S') {
-          cursor = (cursor + 1) % config.options.length;
-          idx += 1;
-          dirty = true;
-          continue;
-        }
-
-        if (/^[0-9]$/.test(ch)) {
-          numBuffer += ch;
-          const target = parseInt(numBuffer, 10);
-          if (target >= 1 && target <= config.options.length) {
-            cursor = target - 1;
+          if (parsed.type === 'ctrl_c') {
+            cleanup();
+            process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
+            process.exit(0);
+          }
+          if (parsed.type === 'escape') {
+            cancel();
+            return;
+          }
+          if (parsed.type === 'enter') {
+            confirm();
+            return;
+          }
+          if (parsed.type === 'up' || parsed.type === 'left') {
+            moveUp();
             dirty = true;
+          } else if (parsed.type === 'down' || parsed.type === 'right') {
+            moveDown();
+            dirty = true;
+          } else if (parsed.type === 'page_up') {
+            cursor = Math.max(0, cursor - getMaxVisible());
+            dirty = true;
+          } else if (parsed.type === 'page_down') {
+            cursor = Math.min(config.options.length - 1, cursor + getMaxVisible());
+            dirty = true;
+          } else if (parsed.type === 'home') {
+            cursor = 0;
+            dirty = true;
+          } else if (parsed.type === 'end') {
+            cursor = config.options.length - 1;
+            dirty = true;
+          } else if (parsed.type === 'char') {
+            const res = applyChar(parsed.char);
+            if (res === 'cancel') { cancel(); return; }
+            if (res === 'confirm') { confirm(); return; }
+            if (res === 'dirty') dirty = true;
           }
-          if (numTimeout) clearTimeout(numTimeout);
-          numTimeout = setTimeout(() => {
-            numBuffer = '';
-          }, 700);
-          idx += 1;
+
+          idx += parsed.length;
           continue;
         }
 
+        const res = applyChar(str[idx]);
+        if (res === 'cancel') {
+          cancel();
+          return;
+        }
+        if (res === 'confirm') {
+          confirm();
+          return;
+        }
+        if (res === 'dirty') {
+          dirty = true;
+        }
         idx += 1;
       }
 
@@ -880,6 +1042,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
     const cleanup = () => {
       _interactiveSelectActive = false;
+      _lastInteractivePromptEndMs = Date.now();
       try { process.stdout.write('\x1b[?2004l'); } catch {}
       process.stdin.removeListener('data', onData);
       try {
@@ -1239,8 +1402,12 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
       process.stdout.write(`\x1b[${contentRow};${absCol}H`);
     };
 
+    let escBuffer = '';
+    let escTimeout: NodeJS.Timeout | null = null;
+
     const cleanup = () => {
       _dockedPromptActive = false;
+      if (escTimeout) clearTimeout(escTimeout);
       try { process.stdout.write('\x1b[?2004l'); } catch {}
       process.stdin.removeListener('data', onData);
       try {
@@ -1706,8 +1873,12 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       process.stdout.write(`\x1b[${linesUp}A\r\x1b[${getActiveCol()}G`);
     };
 
+    let escBuffer = '';
+    let escTimeout: NodeJS.Timeout | null = null;
+
     const cleanup = () => {
       _dockedPromptActive = false;
+      if (escTimeout) clearTimeout(escTimeout);
       try { process.stdout.write('\x1b[?2004l'); } catch {}
       process.stdin.removeListener('data', onData);
       try {
@@ -1772,8 +1943,120 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       }
     };
 
-    const onData = (data: Buffer) => {
-      let str = stripTerminalControlNoise(data.toString('utf-8'));
+    const insertNewline = () => {
+      const cur = bufferLines[cursorLine];
+      const prevLine = cursorLine;
+      bufferLines[cursorLine] = cur.slice(0, cursorCol);
+      bufferLines.splice(cursorLine + 1, 0, cur.slice(cursorCol));
+      cursorLine++;
+      cursorCol = 0;
+      redrawFrom(prevLine);
+    };
+
+    const moveLeft = () => {
+      if (cursorCol > 0) {
+        cursorCol--;
+        updateActiveLine();
+      } else if (cursorLine > 0) {
+        cursorLine--;
+        cursorCol = bufferLines[cursorLine].length;
+        process.stdout.write('\x1b[1A');
+        updateActiveLine();
+      }
+    };
+
+    const moveRight = () => {
+      if (cursorCol < bufferLines[cursorLine].length) {
+        cursorCol++;
+        updateActiveLine();
+      } else if (cursorLine < bufferLines.length - 1) {
+        cursorLine++;
+        cursorCol = 0;
+        process.stdout.write('\x1b[1B');
+        updateActiveLine();
+      }
+    };
+
+    const moveUp = () => {
+      if (cursorLine > 0) {
+        cursorLine--;
+        cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
+        process.stdout.write('\x1b[1A');
+        updateActiveLine();
+      } else if (_commandHistory.length > 0) {
+        if (historyIdx === -1) savedDraft = bufferLines.join('\n');
+        if (historyIdx < _commandHistory.length - 1) {
+          historyIdx++;
+          const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
+          bufferLines = histItem.split('\n');
+          cursorLine = bufferLines.length - 1;
+          cursorCol = bufferLines[cursorLine].length;
+          redrawFrom(0);
+        }
+      }
+    };
+
+    const moveDown = () => {
+      if (cursorLine < bufferLines.length - 1) {
+        cursorLine++;
+        cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
+        process.stdout.write('\x1b[1B');
+        updateActiveLine();
+      } else if (historyIdx > 0) {
+        historyIdx--;
+        const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
+        bufferLines = histItem.split('\n');
+        cursorLine = 0;
+        cursorCol = bufferLines[0].length;
+        redrawFrom(0);
+      } else if (historyIdx === 0) {
+        historyIdx = -1;
+        bufferLines = savedDraft.split('\n');
+        cursorLine = 0;
+        cursorCol = bufferLines[0].length;
+        redrawFrom(0);
+      }
+    };
+
+    const deleteForward = () => {
+      const cur = bufferLines[cursorLine];
+      if (cursorCol < cur.length) {
+        bufferLines[cursorLine] = cur.slice(0, cursorCol) + cur.slice(cursorCol + 1);
+        updateActiveLine();
+      } else if (cursorLine < bufferLines.length - 1) {
+        bufferLines[cursorLine] = cur + bufferLines[cursorLine + 1];
+        bufferLines.splice(cursorLine + 1, 1);
+        redrawFrom(cursorLine);
+      }
+    };
+
+    const deleteBackward = () => {
+      if (cursorCol > 0) {
+        const cur = bufferLines[cursorLine];
+        bufferLines[cursorLine] = cur.slice(0, cursorCol - 1) + cur.slice(cursorCol);
+        cursorCol--;
+        updateActiveLine();
+      } else if (cursorLine > 0) {
+        const cur = bufferLines[cursorLine];
+        const prev = bufferLines[cursorLine - 1];
+        cursorCol = prev.length;
+        bufferLines[cursorLine - 1] = prev + cur;
+        bufferLines.splice(cursorLine, 1);
+        cursorLine--;
+        process.stdout.write('\x1b[1A');
+        redrawFrom(cursorLine);
+      }
+    };
+
+    const onData = (data: Buffer | string) => {
+      if (escTimeout) {
+        clearTimeout(escTimeout);
+        escTimeout = null;
+      }
+
+      const rawStr = typeof data === 'string' ? data : data.toString('utf-8');
+      let str = escBuffer + stripTerminalControlNoise(rawStr);
+      escBuffer = '';
       if (!str) return;
 
       if (str.includes('\x1b[200~')) {
@@ -1826,7 +2109,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           process.exit(0);
         }
 
-        if (rest.startsWith('\t') || rest.startsWith('\x1bOQ') || rest.startsWith('\x1b[12~')) {
+        if (rest.startsWith('\t')) {
           cleanup();
           const linesUpToTop = cursorLine + 1;
           process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
@@ -1846,30 +2129,92 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           continue;
         }
 
-        // Shift+Enter / Alt+Enter newline.
-        // NOTE: A bare LF (\n) is deliberately NOT treated as Shift+Enter here.
-        // Many terminals on Linux/macOS/SSH send LF for a normal Enter press, and
-        // treating it as a newline made the prompt impossible to submit (the
-        // "stuck input loop" bug). Explicit modified-Enter sequences below still
-        // insert a newline.
-        if (
-          rest.startsWith('\x1b\x0d') ||
-          rest.startsWith('\x1b[13;2u') ||
-          rest.startsWith('\x1b[13;5u')
-        ) {
-          const seqLen = rest.startsWith('\x1b\x0d') ? 2 : 7;
-          const cur = bufferLines[cursorLine];
-          const prevLine = cursorLine;
-          bufferLines[cursorLine] = cur.slice(0, cursorCol);
-          bufferLines.splice(cursorLine + 1, 0, cur.slice(cursorCol));
-          cursorLine++;
-          cursorCol = 0;
-          redrawFrom(prevLine);
-          idx += seqLen;
+        // Escape-prefixed keys (CSI, SS3, Kitty, win32-input-mode, Shift+Enter, split arrows)
+        if (rest[0] === '\x1b') {
+          const parsed = parseTerminalEscape(rest);
+          if (parsed === null) {
+            escBuffer = rest;
+            escTimeout = setTimeout(() => {
+              escBuffer = '';
+              escTimeout = null;
+              cancel();
+            }, 60);
+            return;
+          }
+
+          if (parsed.type === 'ctrl_c') {
+            cleanup();
+            const down = (bufferLines.length - 1 - cursorLine) + 2;
+            process.stdout.write(`\x1b[${down}B\r\n`);
+            process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
+            process.exit(0);
+          }
+          if (parsed.type === 'tab' || parsed.type === 'f2') {
+            cleanup();
+            const linesUpToTop = cursorLine + 1;
+            process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
+            resolve('/model');
+            return;
+          }
+          if (parsed.type === 'newline') {
+            insertNewline();
+          } else if (parsed.type === 'enter') {
+            if (bufferLines.join('\n').trim().length > 0) {
+              submit();
+              return;
+            }
+          } else if (parsed.type === 'escape') {
+            cancel();
+          } else if (parsed.type === 'home') {
+            cursorCol = 0;
+            updateActiveLine();
+          } else if (parsed.type === 'end') {
+            cursorCol = bufferLines[cursorLine].length;
+            updateActiveLine();
+          } else if (parsed.type === 'delete') {
+            deleteForward();
+          } else if (parsed.type === 'backspace') {
+            deleteBackward();
+          } else if (parsed.type === 'left') {
+            moveLeft();
+          } else if (parsed.type === 'right') {
+            moveRight();
+          } else if (parsed.type === 'up') {
+            moveUp();
+          } else if (parsed.type === 'down') {
+            moveDown();
+          } else if (parsed.type === 'page_up') {
+            if (_commandHistory.length > 0) {
+              if (historyIdx === -1) savedDraft = bufferLines.join('\n');
+              historyIdx = _commandHistory.length - 1;
+              bufferLines = _commandHistory[0].split('\n');
+              cursorLine = 0;
+              cursorCol = bufferLines[0].length;
+              redrawFrom(0);
+            }
+          } else if (parsed.type === 'page_down') {
+            if (historyIdx !== -1) {
+              historyIdx = -1;
+              bufferLines = savedDraft.split('\n');
+              cursorLine = 0;
+              cursorCol = bufferLines[0].length;
+              redrawFrom(0);
+            }
+          } else if (parsed.type === 'char') {
+            const cur = bufferLines[cursorLine];
+            bufferLines[cursorLine] = cur.slice(0, cursorCol) + parsed.char + cur.slice(cursorCol);
+            cursorCol += parsed.char.length;
+            updateActiveLine();
+          }
+
+          idx += parsed.length;
           continue;
         }
 
-        if (rest.startsWith('\r\n') || rest.startsWith('\n')) {
+        // NOTE: A bare LF (\n) is deliberately NOT treated as Shift+Enter here.
+        // Many terminals on Linux/macOS/SSH send LF for a normal Enter press, and
+        // treating it as a newline made the prompt impossible to submit.
+        if (rest.startsWith('\r\n') || rest.startsWith('\n') || rest.startsWith('\r')) {
           if (bufferLines.join('\n').trim().length > 0) {
             submit();
             return;
@@ -1878,32 +2223,19 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           continue;
         }
 
-        if (rest.startsWith('\r') || rest.startsWith('\x1bOM') || rest.startsWith('\x1b[13~')) {
-          if (bufferLines.join('\n').trim().length > 0) {
-            submit();
-            return;
-          }
-          idx += rest.startsWith('\r') ? 1 : rest.startsWith('\x1bOM') ? 3 : 5;
-          continue;
-        }
-
-        // Ctrl+A / Home
-        if (rest.startsWith('\x01') || rest.startsWith('\x1b[H') || rest.startsWith('\x1b[1~') || rest.startsWith('\x1bOH')) {
+        // Ctrl+A / Ctrl+E / Ctrl+U / Ctrl+P / Ctrl+N
+        if (rest.startsWith('\x01')) {
           cursorCol = 0;
           updateActiveLine();
-          idx += rest.startsWith('\x01') ? 1 : rest.startsWith('\x1b[1~') ? 4 : 3;
+          idx += 1;
           continue;
         }
-
-        // Ctrl+E / End
-        if (rest.startsWith('\x05') || rest.startsWith('\x1b[F') || rest.startsWith('\x1b[4~') || rest.startsWith('\x1bOF')) {
+        if (rest.startsWith('\x05')) {
           cursorCol = bufferLines[cursorLine].length;
           updateActiveLine();
-          idx += rest.startsWith('\x05') ? 1 : rest.startsWith('\x1b[4~') ? 4 : 3;
+          idx += 1;
           continue;
         }
-
-        // Ctrl+U: clear current line
         if (rest.startsWith('\x15')) {
           bufferLines[cursorLine] = '';
           cursorCol = 0;
@@ -1911,158 +2243,20 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           idx += 1;
           continue;
         }
-
-        // Delete (\x1b[3~)
-        if (rest.startsWith('\x1b[3~')) {
-          const cur = bufferLines[cursorLine];
-          if (cursorCol < cur.length) {
-            bufferLines[cursorLine] = cur.slice(0, cursorCol) + cur.slice(cursorCol + 1);
-            updateActiveLine();
-          } else if (cursorLine < bufferLines.length - 1) {
-            bufferLines[cursorLine] = cur + bufferLines[cursorLine + 1];
-            bufferLines.splice(cursorLine + 1, 1);
-            redrawFrom(cursorLine);
-          }
-          idx += 4;
+        if (rest.startsWith('\x10')) {
+          moveUp();
+          idx += 1;
+          continue;
+        }
+        if (rest.startsWith('\x0e')) {
+          moveDown();
+          idx += 1;
           continue;
         }
 
         // Backspace
         if (rest.startsWith('\x08') || rest.startsWith('\x7f')) {
-          if (cursorCol > 0) {
-            const cur = bufferLines[cursorLine];
-            bufferLines[cursorLine] = cur.slice(0, cursorCol - 1) + cur.slice(cursorCol);
-            cursorCol--;
-            updateActiveLine();
-          } else if (cursorLine > 0) {
-            const cur = bufferLines[cursorLine];
-            const prev = bufferLines[cursorLine - 1];
-            cursorCol = prev.length;
-            bufferLines[cursorLine - 1] = prev + cur;
-            bufferLines.splice(cursorLine, 1);
-            cursorLine--;
-            process.stdout.write('\x1b[1A');
-            redrawFrom(cursorLine);
-          }
-          idx += 1;
-          continue;
-        }
-
-        // Left arrow
-        if (rest.startsWith('\x1b[D') || rest.startsWith('\x1bOD')) {
-          if (cursorCol > 0) {
-            cursorCol--;
-            updateActiveLine();
-          } else if (cursorLine > 0) {
-            cursorLine--;
-            cursorCol = bufferLines[cursorLine].length;
-            process.stdout.write('\x1b[1A');
-            updateActiveLine();
-          }
-          idx += 3;
-          continue;
-        }
-
-        // Right arrow
-        if (rest.startsWith('\x1b[C') || rest.startsWith('\x1bOC')) {
-          if (cursorCol < bufferLines[cursorLine].length) {
-            cursorCol++;
-            updateActiveLine();
-          } else if (cursorLine < bufferLines.length - 1) {
-            cursorLine++;
-            cursorCol = 0;
-            process.stdout.write('\x1b[1B');
-            updateActiveLine();
-          }
-          idx += 3;
-          continue;
-        }
-
-        // Up arrow / Ctrl+P
-        if (rest.startsWith('\x1b[A') || rest.startsWith('\x1bOA') || rest.startsWith('\x10')) {
-          const seqLen = rest.startsWith('\x10') ? 1 : 3;
-          if (cursorLine > 0) {
-            cursorLine--;
-            cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
-            process.stdout.write('\x1b[1A');
-            updateActiveLine();
-          } else if (_commandHistory.length > 0) {
-            if (historyIdx === -1) savedDraft = bufferLines.join('\n');
-            if (historyIdx < _commandHistory.length - 1) {
-              historyIdx++;
-              const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
-              bufferLines = histItem.split('\n');
-              cursorLine = bufferLines.length - 1;
-              cursorCol = bufferLines[cursorLine].length;
-              redrawFrom(0);
-            }
-          }
-          idx += seqLen;
-          continue;
-        }
-
-        // Down arrow / Ctrl+N
-        if (rest.startsWith('\x1b[B') || rest.startsWith('\x1bOB') || rest.startsWith('\x0e')) {
-          const seqLen = rest.startsWith('\x0e') ? 1 : 3;
-          if (cursorLine < bufferLines.length - 1) {
-            cursorLine++;
-            cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
-            process.stdout.write('\x1b[1B');
-            updateActiveLine();
-          } else if (historyIdx > 0) {
-            historyIdx--;
-            const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
-            bufferLines = histItem.split('\n');
-            cursorLine = 0;
-            cursorCol = bufferLines[0].length;
-            redrawFrom(0);
-          } else if (historyIdx === 0) {
-            historyIdx = -1;
-            bufferLines = savedDraft.split('\n');
-            cursorLine = 0;
-            cursorCol = bufferLines[0].length;
-            redrawFrom(0);
-          }
-          idx += seqLen;
-          continue;
-        }
-
-        // PageUp (\x1b[5~) & PageDown (\x1b[6~)
-        if (rest.startsWith('\x1b[5~')) {
-          if (_commandHistory.length > 0) {
-            if (historyIdx === -1) savedDraft = bufferLines.join('\n');
-            historyIdx = _commandHistory.length - 1;
-            bufferLines = _commandHistory[0].split('\n');
-            cursorLine = 0;
-            cursorCol = bufferLines[0].length;
-            redrawFrom(0);
-          }
-          idx += 4;
-          continue;
-        }
-        if (rest.startsWith('\x1b[6~')) {
-          if (historyIdx !== -1) {
-            historyIdx = -1;
-            bufferLines = savedDraft.split('\n');
-            cursorLine = 0;
-            cursorCol = bufferLines[0].length;
-            redrawFrom(0);
-          }
-          idx += 4;
-          continue;
-        }
-
-        // Lone Escape clears input buffer; other CSI escape sequences are skipped safely
-        if (rest[0] === '\x1b') {
-          if (idx === str.length - 1) {
-            cancel();
-            return;
-          }
-          const csiMatch = rest.match(/^\x1b\[[0-9;]*[a-zA-Z~]/);
-          if (csiMatch) {
-            idx += csiMatch[0].length;
-            continue;
-          }
+          deleteBackward();
           idx += 1;
           continue;
         }

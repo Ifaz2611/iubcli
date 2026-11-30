@@ -48,6 +48,7 @@ import {
   prepareInteractiveArea,
   interactiveSelect,
   isInteractivePromptActive,
+  wasInteractivePromptRecentlyActive,
   isDockedPromptWaiting,
 } from './prompt.js';
 import { detectProjectContext } from './detector.js';
@@ -174,26 +175,54 @@ function attachEscapeListener(onEscape: () => void): () => void {
   } catch {}
 
   let triggered = false;
+  let escTimer: NodeJS.Timeout | null = null;
   const triggerEscape = () => {
     if (triggered) return;
     triggered = true;
+    if (escTimer) {
+      clearTimeout(escTimer);
+      escTimer = null;
+    }
     onEscape();
   };
 
   const onData = (chunk: Buffer | string) => {
-    if (isInteractivePromptActive()) return;
+    if (isInteractivePromptActive()) {
+      if (escTimer) {
+        clearTimeout(escTimer);
+        escTimer = null;
+      }
+      return;
+    }
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    // Escape key is single byte 0x1B (ESC)
-    if (buf.length === 1 && buf[0] === 0x1b) {
-      triggerEscape();
-    } else if (buf.length === 1 && buf[0] === 0x03) {
+    if (buf.length === 1 && buf[0] === 0x03) {
       // Ctrl+C
       process.exit(0);
+    }
+    if (wasInteractivePromptRecentlyActive(600)) return;
+    // Escape key is single byte 0x1B (ESC); wait briefly so split arrow sequences don't abort
+    if (buf.length === 1 && buf[0] === 0x1b) {
+      if (escTimer) {
+        triggerEscape();
+        return;
+      }
+      escTimer = setTimeout(() => {
+        escTimer = null;
+        if (!isInteractivePromptActive() && !wasInteractivePromptRecentlyActive(600)) {
+          triggerEscape();
+        }
+      }, 60);
+    } else if (escTimer) {
+      clearTimeout(escTimer);
+      escTimer = null;
     }
   };
 
   const keypressHandler = (str: string, key: any) => {
-    if (isInteractivePromptActive()) return;
+    if (key && key.ctrl && key.name === 'c') {
+      process.exit(0);
+    }
+    if (isInteractivePromptActive() || wasInteractivePromptRecentlyActive(600)) return;
     if (
       (key && key.name === 'escape') ||
       str === '\x1b' ||
@@ -201,8 +230,6 @@ function attachEscapeListener(onEscape: () => void): () => void {
       (key && key.sequence === '\x1b')
     ) {
       triggerEscape();
-    } else if (key && key.ctrl && key.name === 'c') {
-      process.exit(0);
     }
   };
 
@@ -210,6 +237,10 @@ function attachEscapeListener(onEscape: () => void): () => void {
   process.stdin.on('keypress', keypressHandler);
 
   return () => {
+    if (escTimer) {
+      clearTimeout(escTimer);
+      escTimer = null;
+    }
     process.stdin.removeListener('data', onData);
     process.stdin.removeListener('keypress', keypressHandler);
     try {

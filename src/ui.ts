@@ -250,6 +250,7 @@ export function createSpinner(text: string): Ora {
     color: 'cyan',
     spinner: 'dots',
     stream: process.stdout,
+    discardStdin: false,
   });
 }
 
