@@ -134,6 +134,21 @@ const selectCases: SelectCase[] = [
     expected: 'all',
     useToolConfirmation: true,
   },
+  {
+    name: 'interactiveSelect: win32-input-mode omitted zero fields selects Yes to ALL',
+    chunks: [{ data: '\x1b[40;80;;1;;_' }, { data: '\r' }],
+    expected: 'all',
+  },
+  {
+    name: 'interactiveSelect: win32-input-mode short omitted fields + numpad arrow selects No',
+    chunks: [{ data: '\x1b[40;80;0;1_' }, { data: '\x1b[98;80;0;1;0;1_' }, { data: '\r' }],
+    expected: 'no',
+  },
+  {
+    name: 'interactiveSelect: Kitty key-release (:3) does not double-advance cursor',
+    chunks: [{ data: '\x1b[1;1:1B' }, { data: '\x1b[1;1:3B' }, { data: '\r' }],
+    expected: 'all',
+  },
 ];
 
 async function runSelectCase(testCase: SelectCase): Promise<void> {
@@ -204,6 +219,28 @@ async function main(): Promise<void> {
       await runSelectCase(selectCase);
       console.log = saved.consoleLog;
     }
+
+    // Verify askToolConfirmation re-applies raw mode even when stdin was already raw
+    // (e.g. while attachEscapeListener is active during agent execution).
+    const rawTransitions: boolean[] = [];
+    stdin.isRaw = true;
+    stdin.setRawMode = (mode: boolean) => {
+      rawTransitions.push(mode);
+      stdin.isRaw = mode;
+    };
+    console.log = () => {};
+    await runSelectCase({
+      name: 'askToolConfirmation: re-applies raw mode when already raw and navigates with Down arrow',
+      chunks: [{ data: '\x1b[B' }, { data: '\r' }],
+      expected: 'all',
+      useToolConfirmation: true,
+    });
+    console.log = saved.consoleLog;
+    check(
+      'askToolConfirmation cycles setRawMode(false) -> setRawMode(true) when already raw',
+      rawTransitions.length === 2 && rawTransitions[0] === false && rawTransitions[1] === true && stdin.isRaw === true,
+      { rawTransitions, isRaw: stdin.isRaw }
+    );
   } finally {
     console.log = saved.consoleLog;
     Object.defineProperty(stdin, 'isTTY', { value: saved.stdinTTY, configurable: true });

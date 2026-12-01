@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
 import chalk from 'chalk';
@@ -50,6 +49,8 @@ import {
   isInteractivePromptActive,
   wasInteractivePromptRecentlyActive,
   isDockedPromptWaiting,
+  enterRawStdin,
+  parseTerminalEscape,
 } from './prompt.js';
 import { detectProjectContext } from './detector.js';
 import { MeshNode } from './mesh.js';
@@ -167,18 +168,15 @@ function attachEscapeListener(onEscape: () => void): () => void {
     return () => {};
   }
 
-  readline.emitKeypressEvents(process.stdin);
-  const wasRaw = process.stdin.isRaw;
-  try {
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-  } catch {}
+  const wasRaw = enterRawStdin();
 
   let triggered = false;
+  let escBuffer = '';
   let escTimer: NodeJS.Timeout | null = null;
   const triggerEscape = () => {
     if (triggered) return;
     triggered = true;
+    escBuffer = '';
     if (escTimer) {
       clearTimeout(escTimer);
       escTimer = null;
@@ -187,62 +185,62 @@ function attachEscapeListener(onEscape: () => void): () => void {
   };
 
   const onData = (chunk: Buffer | string) => {
-    if (isInteractivePromptActive()) {
-      if (escTimer) {
-        clearTimeout(escTimer);
-        escTimer = null;
-      }
-      return;
-    }
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    if (buf.length === 1 && buf[0] === 0x03) {
-      // Ctrl+C
-      process.exit(0);
-    }
-    if (wasInteractivePromptRecentlyActive(600)) return;
-    // Escape key is single byte 0x1B (ESC); wait briefly so split arrow sequences don't abort
-    if (buf.length === 1 && buf[0] === 0x1b) {
-      if (escTimer) {
-        triggerEscape();
-        return;
-      }
-      escTimer = setTimeout(() => {
-        escTimer = null;
-        if (!isInteractivePromptActive() && !wasInteractivePromptRecentlyActive(600)) {
-          triggerEscape();
-        }
-      }, 60);
-    } else if (escTimer) {
+    if (escTimer) {
       clearTimeout(escTimer);
       escTimer = null;
     }
-  };
-
-  const keypressHandler = (str: string, key: any) => {
-    if (key && key.ctrl && key.name === 'c') {
-      process.exit(0);
+    if (isInteractivePromptActive() || wasInteractivePromptRecentlyActive(600)) {
+      escBuffer = '';
+      return;
     }
-    if (isInteractivePromptActive() || wasInteractivePromptRecentlyActive(600)) return;
-    if (
-      (key && key.name === 'escape') ||
-      str === '\x1b' ||
-      str === '\u001b' ||
-      (key && key.sequence === '\x1b')
-    ) {
-      triggerEscape();
+
+    const incoming = typeof chunk === 'string' ? chunk : chunk.toString('utf-8');
+    const str = escBuffer + incoming;
+    escBuffer = '';
+    if (!str) return;
+
+    let idx = 0;
+    while (idx < str.length) {
+      const rest = str.slice(idx);
+      if (rest.startsWith('\x03')) {
+        process.exit(0);
+      }
+      if (rest[0] === '\x1b') {
+        const parsed = parseTerminalEscape(rest);
+        if (parsed === null) {
+          escBuffer = rest;
+          escTimer = setTimeout(() => {
+            escBuffer = '';
+            escTimer = null;
+            if (!isInteractivePromptActive() && !wasInteractivePromptRecentlyActive(600)) {
+              triggerEscape();
+            }
+          }, 60);
+          return;
+        }
+        if (parsed.type === 'ctrl_c') {
+          process.exit(0);
+        }
+        if (parsed.type === 'escape') {
+          triggerEscape();
+          return;
+        }
+        idx += parsed.length;
+        continue;
+      }
+      idx += 1;
     }
   };
 
   process.stdin.on('data', onData);
-  process.stdin.on('keypress', keypressHandler);
 
   return () => {
+    escBuffer = '';
     if (escTimer) {
       clearTimeout(escTimer);
       escTimer = null;
     }
     process.stdin.removeListener('data', onData);
-    process.stdin.removeListener('keypress', keypressHandler);
     try {
       if (!wasRaw && process.stdin.isTTY) {
         process.stdin.setRawMode(false);

@@ -458,7 +458,7 @@ function stripTerminalControlNoise(raw: string): string {
     .replace(/\x1b\[<[0-9;]*[Mm]/g, '');
 }
 
-type TerminalControlActionType =
+export type TerminalControlActionType =
   | 'up'
   | 'down'
   | 'left'
@@ -477,13 +477,36 @@ type TerminalControlActionType =
   | 'newline'
   | 'noop';
 
-type TerminalControlAction =
+export type TerminalControlAction =
   | { type: TerminalControlActionType; length: number }
   | { type: 'char'; char: string; length: number };
 
 function isIncompleteEscapePrefix(str: string): boolean {
   if (str === '\x1b' || str === '\x1bO') return true;
-  return /^\x1b\[[0-9;?:]*$/.test(str);
+  return /^\x1b\[[0-9;?:<>=]*$/.test(str);
+}
+
+/**
+ * Ensures stdin is actively flowing in raw mode.
+ * If raw mode was already flagged active (e.g. by attachEscapeListener before
+ * child processes ran), cycling false -> true forces libuv to re-apply Windows
+ * SetConsoleMode(ENABLE_VIRTUAL_TERMINAL_INPUT) instead of returning early.
+ */
+export function enterRawStdin(): boolean {
+  const wasRaw = Boolean(process.stdin.isRaw);
+  try {
+    if (process.stdin.isTTY) {
+      if (wasRaw) {
+        process.stdin.setRawMode(false);
+      }
+      process.stdin.setRawMode(true);
+    }
+  } catch {}
+  try {
+    (process.stdin as any).ref?.();
+    process.stdin.resume();
+  } catch {}
+  return wasRaw;
 }
 
 /**
@@ -491,22 +514,24 @@ function isIncompleteEscapePrefix(str: string): boolean {
  * escape sequences starting at `rest[0] === '\x1b'`. Returns null when `rest` is an
  * incomplete escape prefix waiting for the rest of a split chunk.
  */
-function parseTerminalEscape(rest: string): TerminalControlAction | null {
+export function parseTerminalEscape(rest: string): TerminalControlAction | null {
   // 1. Windows Terminal / ConPTY win32-input-mode: \x1b[Vk;Sc;Uc;Kd;Cs;Rc_
-  const win32Match = rest.match(/^\x1b\[(\d+);(\d+);(\d+);([01]);(\d+);(\d+)_/);
+  // Per spec, zero/default parameters may be omitted (e.g. \x1b[40;80;;1;;_ or \x1b[40;80;0;1_).
+  const win32Match = rest.match(/^\x1b\[([0-9;]*)_/);
   if (win32Match) {
     const length = win32Match[0].length;
-    const vk = Number(win32Match[1]);
-    const uc = Number(win32Match[3]);
-    const isKeyDown = win32Match[4] === '1';
-    const controlState = Number(win32Match[5]);
+    const parts = win32Match[1].split(';');
+    const vk = Number(parts[0] || 0);
+    const uc = Number(parts[2] || 0);
+    const isKeyDown = parts[3] === '1';
+    const controlState = Number(parts[4] || 0);
 
     if (!isKeyDown) return { type: 'noop', length };
     if (uc === 3 || (vk === 67 && (controlState & 0x0c) !== 0)) return { type: 'ctrl_c', length };
-    if (vk === 38) return { type: 'up', length };
-    if (vk === 40) return { type: 'down', length };
-    if (vk === 37) return { type: 'left', length };
-    if (vk === 39) return { type: 'right', length };
+    if (vk === 38 || (uc === 0 && vk === 104)) return { type: 'up', length };
+    if (vk === 40 || (uc === 0 && vk === 98)) return { type: 'down', length };
+    if (vk === 37 || (uc === 0 && vk === 100)) return { type: 'left', length };
+    if (vk === 39 || (uc === 0 && vk === 102)) return { type: 'right', length };
     if (vk === 33) return { type: 'page_up', length };
     if (vk === 34) return { type: 'page_down', length };
     if (vk === 36) return { type: 'home', length };
@@ -524,23 +549,29 @@ function parseTerminalEscape(rest: string): TerminalControlAction | null {
   if (rest.startsWith('\x1b\x0d') || rest.startsWith('\x1b\r')) {
     return { type: 'newline', length: 2 };
   }
-  const kittyEnterMatch = rest.match(/^\x1b\[13(?:;(\d+)(?::\d+)?)?u/);
+  const kittyEnterMatch = rest.match(/^\x1b\[13(?:;(\d+)(?::(\d+))?)?u/);
   if (kittyEnterMatch) {
+    if (kittyEnterMatch[2] === '3') return { type: 'noop', length: kittyEnterMatch[0].length };
     const mod = kittyEnterMatch[1] ? Number(kittyEnterMatch[1]) : 1;
     return { type: mod > 1 ? 'newline' : 'enter', length: kittyEnterMatch[0].length };
   }
   const kittyEscMatch = rest.match(/^\x1b\[27(?:;[0-9:]+)?u/);
   if (kittyEscMatch) {
+    if (/:3(?:$|;)/.test(kittyEscMatch[0])) return { type: 'noop', length: kittyEscMatch[0].length };
     return { type: 'escape', length: kittyEscMatch[0].length };
   }
-  const kittyTabMatch = rest.match(/^\x1b\[9(?:;1(?::\d+)?)?u/);
+  const kittyTabMatch = rest.match(/^\x1b\[9(?:;1(?::(\d+))?)?u/);
   if (kittyTabMatch) {
+    if (kittyTabMatch[1] === '3') return { type: 'noop', length: kittyTabMatch[0].length };
     return { type: 'tab', length: kittyTabMatch[0].length };
   }
 
   // 3. Standard & parameterized / Kitty CSI navigation: \x1b[A, \x1b[1;2B, \x1b[1;65A, etc.
-  const csiNavMatch = rest.match(/^\x1b\[[0-9;:]*([ABCDHF])/);
+  const csiNavMatch = rest.match(/^\x1b\[([0-9;:]*)([ABCDHF])/);
   if (csiNavMatch) {
+    if (/:3(?:$|;)/.test(csiNavMatch[1])) {
+      return { type: 'noop', length: csiNavMatch[0].length };
+    }
     const dirMap: Record<string, TerminalControlActionType> = {
       A: 'up',
       B: 'down',
@@ -549,7 +580,7 @@ function parseTerminalEscape(rest: string): TerminalControlAction | null {
       H: 'home',
       F: 'end',
     };
-    return { type: dirMap[csiNavMatch[1]], length: csiNavMatch[0].length };
+    return { type: dirMap[csiNavMatch[2]], length: csiNavMatch[0].length };
   }
 
   // 4. Rxvt lowercase CSI arrows: \x1b[a, \x1b[b, \x1b[c, \x1b[d
@@ -565,10 +596,13 @@ function parseTerminalEscape(rest: string): TerminalControlAction | null {
   }
 
   // 5. Tilde CSI keys (PageUp/PageDown/Home/End/Delete/F2/KeypadEnter)
-  const tildeMatch = rest.match(/^\x1b\[(\d+)(?:;[0-9:]+)?~/);
+  const tildeMatch = rest.match(/^\x1b\[(\d+)(?:;([0-9:]+))?~/);
   if (tildeMatch) {
     const code = tildeMatch[1];
     const length = tildeMatch[0].length;
+    if (tildeMatch[2] && /:3(?:$|;)/.test(tildeMatch[2])) {
+      return { type: 'noop', length };
+    }
     if (code === '5') return { type: 'page_up', length };
     if (code === '6') return { type: 'page_down', length };
     if (code === '1' || code === '7') return { type: 'home', length };
@@ -601,7 +635,7 @@ function parseTerminalEscape(rest: string): TerminalControlAction | null {
   }
 
   // 7. Any other complete CSI sequence
-  const genericCsi = rest.match(/^\x1b\[[0-9;?:]*[a-zA-Z~_]/);
+  const genericCsi = rest.match(/^\x1b\[[0-9;?:<>=]*[a-zA-Z~_]/);
   if (genericCsi) {
     return { type: 'noop', length: genericCsi[0].length };
   }
@@ -677,11 +711,7 @@ export async function interactiveSelect<T extends string = string>(
     let cursor = config.options.findIndex((o) => o.value === config.initialValue);
     if (cursor === -1) cursor = 0;
 
-    const wasRaw = process.stdin.isRaw;
-    try {
-      process.stdin.setRawMode(true);
-    } catch {}
-    process.stdin.resume();
+    const wasRaw = enterRawStdin();
     process.stdout.write('\x1b[?25l'); // Hide cursor
 
     let termRows = process.stdout.rows || 24;
@@ -957,7 +987,7 @@ export async function interactiveSelect<T extends string = string>(
     };
 
     process.stdout.on('resize', onResize);
-    process.stdin.on('data', onData);
+    process.stdin.prependListener('data', onData);
     draw();
   });
 }
@@ -994,10 +1024,8 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     let pasteBuf = '';
     let lastLines = 0;
 
-    const wasRaw = process.stdin.isRaw;
+    const wasRaw = enterRawStdin();
     try {
-      process.stdin.setRawMode(true);
-      process.stdin.resume();
       process.stdout.write('\x1b[?2004h');
     } catch {}
 
@@ -1236,7 +1264,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     const initCol = Math.min(termCols - 2, 5 + (value.length === 0 ? 0 : cursorPos));
     process.stdout.write(`\x1b[${lastLines - 1}A\x1b[${initCol}G\x1b[?25h`);
 
-    process.stdin.on('data', onData);
+    process.stdin.prependListener('data', onData);
   });
 }
 
@@ -1364,10 +1392,8 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
     let historyIdx = -1;
     let savedDraft = '';
 
-    const wasRaw = process.stdin.isRaw;
+    const wasRaw = enterRawStdin();
     try {
-      process.stdin.setRawMode(true);
-      process.stdin.resume();
       process.stdout.write('\x1b[?2004h');
     } catch {}
 
@@ -1805,11 +1831,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
 
     try { process.stdout.write('\x1b[?2004h'); } catch {}
 
-    const wasRaw = process.stdin.isRaw;
-    try {
-      process.stdin.setRawMode(true);
-      process.stdin.resume();
-    } catch {}
+    const wasRaw = enterRawStdin();
 
     let bufferLines = [''];
     let cursorLine = 0;
@@ -2284,7 +2306,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       }
     };
 
-    process.stdin.on('data', onData);
+    process.stdin.prependListener('data', onData);
   });
 }
 
