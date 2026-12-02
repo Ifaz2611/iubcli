@@ -268,29 +268,47 @@ export async function editFile(
   }
 
   const content = fs.readFileSync(targetFile, 'utf8');
-  const usesCRLF = content.includes('\r\n');
 
   let effectiveTarget = target;
   let effectiveReplacement = replacement;
-  let workingContent = content;
-  let normalizedMode = false;
+  let searchContent = content;
+  let matchStart = -1;
+  let matchEnd = -1;
 
-  if (!content.includes(target)) {
+  if (content.includes(target)) {
+    matchStart = content.indexOf(target);
+    matchEnd = matchStart + target.length;
+  } else {
     // Retry matching with normalized LF line endings (handles Windows CRLF files edited with LF prompts)
     const contentLF = content.replace(/\r\n/g, '\n');
     const targetLF = target.replace(/\r\n/g, '\n');
-    if (contentLF.includes(targetLF)) {
-      normalizedMode = true;
-      workingContent = contentLF;
-      effectiveTarget = targetLF;
-      effectiveReplacement = replacement.replace(/\r\n/g, '\n');
-    } else {
+    if (!contentLF.includes(targetLF)) {
       return `Error: Target string not found in "${filePath}". Please use read_file first to verify the exact lines and whitespace before calling edit_file.`;
     }
+
+    searchContent = contentLF;
+    effectiveTarget = targetLF;
+
+    // Map normalized LF offsets back to the original file so only the matched
+    // region is rewritten and untouched lines keep their original endings.
+    const indexMap: number[] = [];
+    for (let i = 0; i < content.length; i++) {
+      if (content[i] === '\r' && content[i + 1] === '\n') {
+        indexMap.push(i);
+        i++; // Skip the LF of the CRLF pair
+      } else {
+        indexMap.push(i);
+      }
+    }
+    indexMap.push(content.length); // Sentinel for matches ending at EOF
+
+    const normalizedMatch = contentLF.indexOf(targetLF);
+    matchStart = indexMap[normalizedMatch];
+    matchEnd = indexMap[normalizedMatch + targetLF.length];
   }
 
   // Check for uniqueness
-  const occurrences = workingContent.split(effectiveTarget).length - 1;
+  const occurrences = searchContent.split(effectiveTarget).length - 1;
   if (occurrences > 1) {
     return `Warning: Target string matches ${occurrences} times in "${filePath}". Please include more surrounding context lines in 'target' so it matches uniquely.`;
   }
@@ -311,19 +329,23 @@ export async function editFile(
     }
   }
 
-  // Perform literal replacement without $-pattern expansion
-  if (!normalizedMode && usesCRLF && effectiveReplacement.includes('\n')) {
-    effectiveReplacement = effectiveReplacement.replace(/\r?\n/g, '\r\n');
-  }
-  const idx = workingContent.indexOf(effectiveTarget);
-  let updatedContent =
-    workingContent.slice(0, idx) +
-    effectiveReplacement +
-    workingContent.slice(idx + effectiveTarget.length);
+  // Match the line ending of the edited region, falling back to the file's
+  // dominant ending for new lines. Untouched lines are never rewritten.
+  const crlfCount = (content.match(/\r\n/g) || []).length;
+  const loneLfCount = (content.match(/\n/g) || []).length - crlfCount;
+  const fileEol = crlfCount > loneLfCount ? '\r\n' : '\n';
+  const matchedRegion = content.slice(matchStart, matchEnd);
+  const regionEol = matchedRegion.includes('\r\n') ? '\r\n' : matchedRegion.includes('\n') ? '\n' : fileEol;
 
-  if (normalizedMode && usesCRLF) {
-    updatedContent = updatedContent.replace(/\n/g, '\r\n');
+  // Perform literal replacement without $-pattern expansion
+  if (effectiveReplacement.includes('\n')) {
+    effectiveReplacement = effectiveReplacement.replace(/\r\n|\n/g, regionEol);
   }
+
+  const updatedContent =
+    content.slice(0, matchStart) +
+    effectiveReplacement +
+    content.slice(matchEnd);
 
   // Track session history for /undo and /diff
   sessionFileHistory.push({

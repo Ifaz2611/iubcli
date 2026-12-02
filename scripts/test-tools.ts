@@ -139,6 +139,19 @@ async function testAll() {
     throw new Error('editFile failed to preserve CRLF line endings');
   }
 
+  // 13b. Test mixed line endings: normalized match must not rewrite untouched lines
+  const mixedFile = 'temp-test/mixed.txt';
+  const mixedOriginal = 'keep1\r\nkeep2\nkeep3\r\ntargetA\r\ntargetB\r\n';
+  await writeFile(mixedFile, mixedOriginal);
+  await editFile(mixedFile, 'targetA\ntargetB', 'targetA2\ntargetB2');
+  const mixedRaw = fs.readFileSync(mixedFile, 'utf8');
+  const mixedExpected = 'keep1\r\nkeep2\nkeep3\r\ntargetA2\r\ntargetB2\r\n';
+  if (mixedRaw !== mixedExpected) {
+    throw new Error(
+      `editFile rewrote unrelated line endings: expected ${JSON.stringify(mixedExpected)}, got ${JSON.stringify(mixedRaw)}`
+    );
+  }
+
   // 14. Test chained cd command directory tracking
   const cdSeqRes = await runCommand('cd temp-test && node -e "console.log(require(\'path\').basename(process.cwd()))"');
   if (!cdSeqRes.includes('temp-test')) {
