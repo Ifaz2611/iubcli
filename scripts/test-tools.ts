@@ -189,6 +189,40 @@ async function testAll() {
     throw new Error('IUBAgent.updateConfig wiped conversation history on provider switch');
   }
 
+  // 18. Test workspace path confinement: traversal/absolute escapes must be rejected
+  const outsideDir = path.dirname(process.cwd());
+  const outsideFile = path.join(outsideDir, 'iubcli-path-escape-test.txt');
+
+  const traversalRead = await readFile(path.join('..', 'iubcli-path-escape-test.txt'));
+  if (!traversalRead.includes('outside the workspace boundary')) {
+    throw new Error(`readFile did not reject ../ traversal: ${traversalRead}`);
+  }
+
+  const absoluteRead = await readFile(outsideFile);
+  if (!absoluteRead.includes('outside the workspace boundary')) {
+    throw new Error(`readFile did not reject absolute outside path: ${absoluteRead}`);
+  }
+
+  const outsideWrite = await writeFile(outsideFile, 'escaped!');
+  if (!outsideWrite.includes('outside the workspace boundary') || fs.existsSync(outsideFile)) {
+    throw new Error(`writeFile did not block traversal write: ${outsideWrite}`);
+  }
+
+  const outsideEdit = await editFile(path.join('..', 'package.json'), 'name', 'hacked');
+  if (!outsideEdit.includes('outside the workspace boundary')) {
+    throw new Error(`editFile did not reject ../ traversal: ${outsideEdit}`);
+  }
+
+  const outsideList = await listFiles('..');
+  if (!outsideList.includes('outside the workspace boundary')) {
+    throw new Error(`listFiles did not reject ../ traversal: ${outsideList}`);
+  }
+
+  const insideAbsoluteRead = await readFile(path.resolve('package.json'));
+  if (!insideAbsoluteRead.includes('File content of')) {
+    throw new Error(`readFile rejected a legitimate absolute path inside the workspace: ${insideAbsoluteRead}`);
+  }
+
   // Clean up
   fs.rmSync('temp-test', { recursive: true, force: true });
   console.log('All tool tests passed successfully! ');

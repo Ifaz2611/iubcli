@@ -53,8 +53,11 @@ export function undoLastChange(): { success: boolean; message: string } {
   }
 
   const lastChange = sessionFileHistory.pop()!;
-  const rootDir = process.cwd();
-  const targetFile = path.resolve(rootDir, lastChange.filePath);
+  const resolved = resolveWorkspacePath(lastChange.filePath);
+  if (!resolved.ok) {
+    return { success: false, message: resolved.error };
+  }
+  const targetFile = resolved.path;
 
   try {
     if (lastChange.isNew) {
@@ -93,12 +96,81 @@ const IGNORED_DIRS = new Set([
   '.idea',
 ]);
 
+type WorkspacePathResult =
+  | { ok: true; path: string; root: string }
+  | { ok: false; error: string };
+
+/**
+ * Confines a user/model-supplied path to the current workspace.
+ *
+ * Rejects `..` traversal and absolute paths that point outside `process.cwd()`.
+ * Existing symlinks are resolved so a link inside the workspace cannot be used
+ * to escape it. For paths that do not exist yet, the nearest existing ancestor
+ * is resolved and the remaining segments are appended before the boundary check.
+ */
+function resolveWorkspacePath(input: string): WorkspacePathResult {
+  const rootDir = path.resolve(process.cwd());
+
+  if (typeof input !== 'string' || !input.trim() || input.includes('\0')) {
+    return { ok: false, error: 'Error: Missing, empty, or invalid "filePath" argument.' };
+  }
+
+  const absolute = path.resolve(rootDir, input);
+  const outsideError = `Error: Path "${input}" is outside the workspace boundary. File tools are restricted to "${rootDir}".`;
+
+  if (!isPathWithin(rootDir, absolute)) {
+    return { ok: false, error: outsideError };
+  }
+
+  // Resolve symlinks so a link inside the workspace cannot reach outside it.
+  let probe = absolute;
+  const tail: string[] = [];
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    tail.unshift(path.basename(probe));
+    probe = parent;
+  }
+
+  const realRoot = realPathOrSelf(rootDir);
+  const realProbe = realPathOrSelf(probe);
+  const realTarget = tail.length > 0 ? path.join(realProbe, ...tail) : realProbe;
+
+  if (!isPathWithin(realRoot, realTarget)) {
+    return { ok: false, error: outsideError };
+  }
+
+  return { ok: true, path: absolute, root: rootDir };
+}
+
+function isPathWithin(rootDir: string, targetPath: string): boolean {
+  const rel = path.relative(rootDir, targetPath);
+  if (rel === '') return true;
+  if (path.isAbsolute(rel)) return false;
+  return rel !== '..' && !rel.startsWith('..' + path.sep);
+}
+
+function realPathOrSelf(targetPath: string): string {
+  try {
+    return fs.realpathSync.native(targetPath);
+  } catch {
+    try {
+      return fs.realpathSync(targetPath);
+    } catch {
+      return targetPath;
+    }
+  }
+}
+
 /**
  * 1. list_files: List files/folders in the current workspace
  */
 export async function listFiles(dirPath = '.'): Promise<string> {
-  const rootDir = process.cwd();
-  const targetDir = path.resolve(rootDir, dirPath);
+  const resolved = resolveWorkspacePath(dirPath);
+  if (!resolved.ok) return resolved.error;
+
+  const rootDir = resolved.root;
+  const targetDir = resolved.path;
 
   if (!fs.existsSync(targetDir)) {
     return `Error: Directory "${dirPath}" does not exist.`;
@@ -148,8 +220,9 @@ export async function readFile(filePath: string): Promise<string> {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     return 'Error: Missing or invalid "filePath" argument.';
   }
-  const rootDir = process.cwd();
-  const targetFile = path.resolve(rootDir, filePath);
+  const resolved = resolveWorkspacePath(filePath);
+  if (!resolved.ok) return resolved.error;
+  const targetFile = resolved.path;
 
   if (!fs.existsSync(targetFile)) {
     return `Error: File "${filePath}" does not exist.`;
@@ -185,8 +258,10 @@ export async function writeFile(filePath: string, content: string, signal?: Abor
   if (typeof content !== 'string') {
     return `Error: Missing or invalid "content" string for "${filePath}".`;
   }
-  const rootDir = process.cwd();
-  const targetFile = path.resolve(rootDir, filePath);
+  const resolved = resolveWorkspacePath(filePath);
+  if (!resolved.ok) return resolved.error;
+  const rootDir = resolved.root;
+  const targetFile = resolved.path;
   const dirName = path.dirname(targetFile);
 
   // Safety confirmation check
@@ -255,8 +330,10 @@ export async function editFile(
     return `Error: "target" cannot be empty. Provide exact lines to replace or use write_file.`;
   }
 
-  const rootDir = process.cwd();
-  const targetFile = path.resolve(rootDir, filePath);
+  const resolved = resolveWorkspacePath(filePath);
+  if (!resolved.ok) return resolved.error;
+  const rootDir = resolved.root;
+  const targetFile = resolved.path;
 
   if (!fs.existsSync(targetFile)) {
     return `Error: File "${filePath}" does not exist. Use write_file to create new files.`;
