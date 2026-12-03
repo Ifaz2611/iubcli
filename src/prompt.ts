@@ -914,13 +914,20 @@ export async function interactiveSelect<T extends string = string>(
         if (rest[0] === '\x1b') {
           const parsed = parseTerminalEscape(rest);
           if (parsed === null) {
-            // Buffer incomplete escape prefix so split arrow key chunks reassemble cleanly
+            // Buffer incomplete escape prefix so split arrow-key chunks reassemble cleanly.
+            // Do NOT cancel here: an arrow key (e.g. \x1b[A) arriving split across chunks
+            // must not abort the whole select prompt.
             escBuffer = rest;
             escTimeout = setTimeout(() => {
-              escBuffer = '';
               escTimeout = null;
-              cancel();
-            }, 60);
+              // Only a real standalone Escape key should cancel the prompt.
+              if (escBuffer === '\x1b' || escBuffer === '\x1bO') {
+                escBuffer = '';
+                cancel();
+              } else {
+                escBuffer = ''; // drop incomplete CSI fragment; next chunk re-parses fresh
+              }
+            }, 250);
             break;
           }
 
@@ -1235,6 +1242,12 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
           errorMsg = '';
           drawClean();
         }
+        return;
+      }
+
+      // Up / Down arrow keys: no cursor movement in a single-line field, but handle
+      // them explicitly so they are not silently dropped by the CSI catch-all below.
+      if (str === '\x1b[A' || str === '\x1bOA' || str === '\x1b[B' || str === '\x1bOB') {
         return;
       }
 
@@ -2155,12 +2168,20 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
         if (rest[0] === '\x1b') {
           const parsed = parseTerminalEscape(rest);
           if (parsed === null) {
+            // Buffer incomplete escape prefix so split arrow-key chunks reassemble cleanly.
+            // Do NOT cancel here: an arrow key (e.g. \x1b[A) arriving split across chunks
+            // must not wipe the chat input buffer.
             escBuffer = rest;
             escTimeout = setTimeout(() => {
-              escBuffer = '';
               escTimeout = null;
-              cancel();
-            }, 60);
+              // Only a real standalone Escape key should clear the prompt.
+              if (escBuffer === '\x1b' || escBuffer === '\x1bO') {
+                escBuffer = '';
+                cancel();
+              } else {
+                escBuffer = ''; // drop incomplete CSI fragment; next chunk re-parses fresh
+              }
+            }, 250);
             return;
           }
 
