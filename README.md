@@ -333,6 +333,8 @@ iubcli/
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development guide.
+
 Clone the repository:
 
 ```bash
@@ -364,6 +366,16 @@ Package scripts:
 - `npm test` - run local tool/image/box test scripts
 - `npm start` - run the built CLI
 - `npm run prepublishOnly` - typecheck, test, and build before publish
+
+---
+
+## Documentation
+
+- **[GET-STARTED.md](GET-STARTED.md)** — step-by-step guide for first-time users
+- **[CONTRIBUTING.md](CONTRIBUTING.md)** — how to set up the dev environment and submit PRs
+- **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** — community standards
+- **[SECURITY.md](SECURITY.md)** — how to report vulnerabilities and security notes
+- **[RELEASING.md](RELEASING.md)** — npm release process (maintainers)
 
 ---
 
