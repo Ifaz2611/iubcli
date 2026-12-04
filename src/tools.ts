@@ -1028,9 +1028,9 @@ export async function webSearch(query: string): Promise<string> {
       },
     });
 
-    clearTimeout(timeout);
-
     if (res.ok) {
+      // Keep the timeout armed while the body is consumed. A stalled body
+      // read must still be abortable instead of hanging indefinitely.
       const data: any = await res.json();
       const results: string[] = [];
 
