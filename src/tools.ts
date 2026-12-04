@@ -752,6 +752,11 @@ function runActualProcess(command: string, signal?: AbortSignal, cwd: string = p
       terminateChildTree(child);
     }, timeoutMs);
 
+    
+    if (signal?.aborted) {
+      onAbort();
+    }
+
     child.stdout.on('data', (data) => {
       if (stdout.length < 20 * 1024 * 1024) {
         stdout += data.toString();
