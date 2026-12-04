@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ifaz2611/iubcli/main/icon/icon.svg" alt="IUB CLI icon" width="88" height="88" />
+</p>
+
 # IUB CLI
 
 > Autonomous BYOK terminal coding agent for English workflows, with BUILD and PLAN modes, local-first configuration, and resilient free-model failover.
@@ -6,6 +10,7 @@
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg?style=flat-square)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](license)
 [![BYOK](https://img.shields.io/badge/BYOK-100%25%20Serverless-blue.svg?style=flat-square)](#bring-your-own-key-byok)
+[![GitHub](https://img.shields.io/badge/GitHub-Ifaz2611%2Fiubcli-181717.svg?style=flat-square&logo=github&logoColor=white)](https://github.com/Ifaz2611/iubcli)
 
 ```
   ██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗
@@ -319,10 +324,13 @@ iubcli/
 │   ├── detector.ts    # project stack detection
 │   ├── image.ts       # clipboard/file image payload loading
 │   └── mesh.ts        # cross-instance peer networking
+├── icon/
+│   └── icon.svg       # project logo and favicon source
 ├── scripts/
 │   ├── test-tools.ts
 │   ├── test-image.ts
 │   ├── test-box.ts
+│   ├── test-mesh.ts
 │   └── test-gemini-tools.ts
 ├── package.json
 ├── tsconfig.json

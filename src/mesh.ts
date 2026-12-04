@@ -53,6 +53,44 @@ export type MeshMessage =
   | MeshRPCRequest
   | MeshRPCResponse;
 
+/**
+ * Identity fields (nodeId, role, workspace, connectedAt, isHost) are established
+ * during AUTH and must never change through a PEER_UPDATE. Only mutable
+ * presentation metadata (mode, model, provider) is merged here.
+ *
+ * Returns null when the update tries to change the authenticated identity.
+ */
+function mergePeerUpdate(current: MeshPeerInfo, incoming: unknown): MeshPeerInfo | null {
+  if (!incoming || typeof incoming !== 'object') return null;
+
+  const update = incoming as Partial<MeshPeerInfo>;
+
+  if (typeof update.nodeId !== 'string' || update.nodeId !== current.nodeId) {
+    return null;
+  }
+  if (update.role !== undefined && update.role !== current.role) {
+    return null;
+  }
+
+  const mode =
+    update.mode === 'build' || update.mode === 'plan' ? update.mode : current.mode;
+  const model =
+    typeof update.model === 'string' && update.model.trim().length > 0
+      ? update.model
+      : current.model;
+  const provider =
+    typeof update.provider === 'string' && update.provider.trim().length > 0
+      ? update.provider
+      : current.provider;
+
+  return {
+    ...current,
+    mode,
+    model,
+    provider,
+  };
+}
+
 export interface MeshNodeOptions {
   role?: string;
   port?: number;
@@ -275,32 +313,84 @@ export class MeshNode extends EventEmitter {
               return;
             }
 
+            if (
+              !msg.peer ||
+              typeof msg.peer !== 'object' ||
+              typeof msg.peer.nodeId !== 'string' ||
+              msg.peer.nodeId.trim().length === 0
+            ) {
+              ws.send(JSON.stringify({ type: 'AUTH_FAIL', reason: 'Invalid peer identity' }));
+              ws.close(4001, 'Invalid Identity');
+              return;
+            }
+
             clearTimeout(authTimeout);
-            authedPeer = msg.peer;
-            this.connectedClients.set(ws, authedPeer);
-            this.peers.set(authedPeer.nodeId, authedPeer);
+
+            const previousPeer = authedPeer;
+            if (previousPeer && msg.peer.nodeId !== previousPeer.nodeId) {
+              ws.send(
+                JSON.stringify({
+                  type: 'AUTH_FAIL',
+                  reason: 'Node identity cannot change after authentication',
+                })
+              );
+              ws.close(4003, 'Identity Change Rejected');
+              return;
+            }
+
+            // A re-AUTH on the same socket is the only sanctioned way to change
+            // the role, because it proves possession of the mesh token again.
+            const authed: MeshPeerInfo = previousPeer
+              ? {
+                  ...previousPeer,
+                  role:
+                    typeof msg.peer.role === 'string' && msg.peer.role.trim().length > 0
+                      ? msg.peer.role
+                      : previousPeer.role,
+                  mode:
+                    msg.peer.mode === 'build' || msg.peer.mode === 'plan'
+                      ? msg.peer.mode
+                      : previousPeer.mode,
+                  model:
+                    typeof msg.peer.model === 'string' && msg.peer.model.trim().length > 0
+                      ? msg.peer.model
+                      : previousPeer.model,
+                  provider:
+                    typeof msg.peer.provider === 'string' && msg.peer.provider.trim().length > 0
+                      ? msg.peer.provider
+                      : previousPeer.provider,
+                }
+              : msg.peer;
+
+            authedPeer = authed;
+            this.connectedClients.set(ws, authed);
+            this.peers.set(authed.nodeId, authed);
 
             // Send back current peer list to the new connection
             const peerList = this.listPeers();
             ws.send(
               JSON.stringify({
                 type: 'AUTH_OK',
-                assignedNodeId: authedPeer.nodeId,
+                assignedNodeId: authed.nodeId,
                 peers: peerList,
               })
             );
 
-            // Broadcast PEER_JOINED to other connected nodes
+            // Announce the (re)authenticated identity to other connected nodes
             this.broadcast(
               {
                 type: 'PEER_JOINED',
-                peer: authedPeer,
+                peer: authed,
               },
               ws
             );
 
-            this.emit('peer_connected', authedPeer);
-            this.onPeerConnectCallback?.(authedPeer);
+            if (previousPeer) {
+              this.emit('peer_updated', authed);
+            } else {
+              this.emit('peer_connected', authed);
+              this.onPeerConnectCallback?.(authed);
+            }
             return;
           }
 
@@ -321,11 +411,17 @@ export class MeshNode extends EventEmitter {
           }
 
           if (msg.type === 'PEER_UPDATE') {
-            authedPeer = { ...authedPeer, ...msg.peer };
-            this.connectedClients.set(ws, authedPeer);
-            this.peers.set(authedPeer.nodeId, authedPeer);
-            this.broadcast(msg, ws);
-            this.emit('peer_updated', authedPeer);
+            const updated = mergePeerUpdate(authedPeer, msg.peer);
+            if (!updated) {
+              // Silently ignore identity spoofing attempts: nodeId/role are
+              // fixed at AUTH and must never be changed through an update.
+              return;
+            }
+            authedPeer = updated;
+            this.connectedClients.set(ws, updated);
+            this.peers.set(updated.nodeId, updated);
+            this.broadcast({ type: 'PEER_UPDATE', peer: updated }, ws);
+            this.emit('peer_updated', updated);
             return;
           }
         } catch {}
@@ -336,7 +432,10 @@ export class MeshNode extends EventEmitter {
         if (authedPeer) {
           const departing = authedPeer;
           this.connectedClients.delete(ws);
-          this.peers.delete(departing.nodeId);
+          // Only remove the peer entry if it still belongs to this socket.
+          if (this.peers.get(departing.nodeId) === departing) {
+            this.peers.delete(departing.nodeId);
+          }
           this.broadcast({ type: 'PEER_LEFT', nodeId: departing.nodeId });
           this.emit('peer_disconnected', departing);
           this.onPeerDisconnectCallback?.(departing);
@@ -400,9 +499,14 @@ export class MeshNode extends EventEmitter {
 
           if (msg.type === 'PEER_JOINED') {
             if (msg.peer.nodeId !== this.nodeId) {
+              const existing = this.peers.get(msg.peer.nodeId);
               this.peers.set(msg.peer.nodeId, msg.peer);
-              this.emit('peer_connected', msg.peer);
-              this.onPeerConnectCallback?.(msg.peer);
+              if (existing) {
+                this.emit('peer_updated', msg.peer);
+              } else {
+                this.emit('peer_connected', msg.peer);
+                this.onPeerConnectCallback?.(msg.peer);
+              }
             }
             return;
           }
@@ -418,10 +522,12 @@ export class MeshNode extends EventEmitter {
           }
 
           if (msg.type === 'PEER_UPDATE') {
-            if (msg.peer.nodeId !== this.nodeId) {
-              this.peers.set(msg.peer.nodeId, msg.peer);
-              this.emit('peer_updated', msg.peer);
-            }
+            const current = this.peers.get(msg.peer.nodeId);
+            if (!current) return;
+            const updated = mergePeerUpdate(current, msg.peer);
+            if (!updated) return;
+            this.peers.set(updated.nodeId, updated);
+            this.emit('peer_updated', updated);
             return;
           }
 
@@ -809,11 +915,31 @@ export class MeshNode extends EventEmitter {
    * Broadcast state update (e.g. mode change or model change).
    */
   public updateState(updates: { mode?: 'build' | 'plan'; model?: string; role?: string }): void {
+    const roleChanged = updates.role !== undefined && updates.role !== this.role;
+
     if (updates.mode) this.mode = updates.mode;
     if (updates.model) this.model = updates.model;
     if (updates.role) this.role = updates.role;
 
     const myInfo = this.getMyPeerInfo();
+
+    if (roleChanged) {
+      // Role is an authenticated identity field. It cannot be changed with a
+      // PEER_UPDATE, so re-announce it through an authenticated AUTH/PEER_JOINED
+      // path instead of letting peers merge an unverified identity.
+      if (this.isHost) {
+        this.broadcast({ type: 'PEER_JOINED', peer: myInfo });
+      } else if (this.clientWs && this.clientWs.readyState === WebSocket.OPEN) {
+        const authMsg: MeshMessage = {
+          type: 'AUTH',
+          token: this.token,
+          peer: myInfo,
+        };
+        this.clientWs.send(JSON.stringify(authMsg));
+      }
+      return;
+    }
+
     const updateMsg: MeshMessage = {
       type: 'PEER_UPDATE',
       peer: myInfo,
