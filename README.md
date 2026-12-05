@@ -387,6 +387,15 @@ Package scripts:
 
 ---
 
+## Acknowledgements
+
+IUB CLI was built with the help of several open-source terminal coding agents as references, combined with original work on the IUB CLI codebase. These projects informed the terminal UX, agent workflow design, provider/model handling, and safety patterns:
+
+- [OpenCode](https://github.com/anomalyco/opencode) — open-source terminal coding agent; reference for agent/model selection, terminal-first workflows, and BUILD/PLAN-style mode separation.
+- [Aider](https://github.com/Aider-AI/aider) — open-source AI pair programming in the terminal; reference for codebase-aware editing, file workflows, and interactive coding sessions.
+- [Gemini CLI](https://github.com/google-gemini/gemini-cli) — open-source terminal agent; reference for command structure, local workspace tooling, configuration flows, and Gemini provider integration patterns.
+- [Qwen Code](https://github.com/QwenLM/qwen-code) — open-source terminal coding agent; reference for multi-provider support, OpenAI-compatible endpoints, and agentic CLI features.
+
 ## License
 
 [MIT](license)
