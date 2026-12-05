@@ -1047,12 +1047,10 @@ program
         renderPriorityTaskBanner(taskPrompt, config.model, agent.getMode());
       }
 
-      // OpenCode @ file mentions and image ingestion
-      const { expandedPrompt, attachedImages } = await expandOpenCodeMentions(taskPrompt);
-      const allImages = [...stagedImages, ...attachedImages];
-      stagedImages = []; // reset staged images after passing to agent
-
-      // Real-time Escape-to-cancel agent chat execution
+      // Real-time Escape-to-cancel agent chat execution.
+      // Attach the listener before @ mention / image / URL expansion so Escape
+      // also aborts resource ingestion instead of being dropped in the gap
+      // between the prompt closing and the agent starting.
       const abortController = new AbortController();
       let hasAborted = false;
       const detachEscape = attachEscapeListener(() => {
@@ -1067,15 +1065,27 @@ program
       });
 
       try {
-        const reply = await agent.chat(expandedPrompt, {
-          signal: abortController.signal,
-          images: allImages,
-        });
+        // OpenCode @ file mentions and image ingestion
+        const { expandedPrompt, attachedImages } = await expandOpenCodeMentions(
+          taskPrompt,
+          abortController.signal
+        );
+        const allImages = [...stagedImages, ...attachedImages];
+        stagedImages = []; // reset staged images after passing to agent
+
         if (abortController.signal.aborted || hasAborted) {
           // Notice already rendered immediately upon Escape press
         } else {
-          console.log('\n' + chalk.bold.hex('#00A3FF')('IUB CLI:'));
-          console.log(renderMarkdown(reply) + '\n');
+          const reply = await agent.chat(expandedPrompt, {
+            signal: abortController.signal,
+            images: allImages,
+          });
+          if (abortController.signal.aborted || hasAborted) {
+            // Notice already rendered immediately upon Escape press
+          } else {
+            console.log('\n' + chalk.bold.hex('#00A3FF')('IUB CLI:'));
+            console.log(renderMarkdown(reply) + '\n');
+          }
         }
       } catch (err: any) {
         if (abortController.signal.aborted || hasAborted) {

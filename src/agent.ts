@@ -721,7 +721,14 @@ export class IUBAgent {
 
     // Active Model Explorer: dynamically scan remaining live free endpoints before giving up
     const prevProviderBeforeExplore = this.config.provider;
-    const explored = await exploreAndSelectFreeModel(this.config, this.attemptedModelsInCascade, false, false);
+    const explored = await exploreAndSelectFreeModel(
+      this.config,
+      this.attemptedModelsInCascade,
+      false,
+      false,
+      signal
+    );
+    if (signal?.aborted) return null;
     if (explored) {
       this.attemptedModelsInCascade.add(explored.id);
       this.initClients();
@@ -749,7 +756,8 @@ export class IUBAgent {
       this.deadProvidersInTurn.clear();
 
       const prevProviderBeforeRecovery = this.config.provider;
-      const recovered = await exploreAndSelectFreeModel(this.config, new Set(), true, false);
+      const recovered = await exploreAndSelectFreeModel(this.config, new Set(), true, false, signal);
+      if (signal?.aborted) return null;
       if (recovered) {
         this.initClients();
         this.syncHistoryForProviderChange(prevProviderBeforeRecovery, this.config.provider);
@@ -759,6 +767,7 @@ export class IUBAgent {
     }
 
     // Final guaranteed fallback: Built-in Zero-Key Pollinations AI (works without any user key)
+    if (signal?.aborted) return null;
     if (this.config.baseURL !== POLLINATIONS_BASE_URL || this.config.model !== POLLINATIONS_DEFAULT_MODEL) {
       const prevProviderBeforeFallback = this.config.provider;
       renderCascadeNotice(currentModel, POLLINATIONS_DEFAULT_MODEL, 'Switching to Zero-Key Built-in Free AI');

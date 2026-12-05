@@ -2341,7 +2341,7 @@ export async function readOpenCodePrompt(options: OpenCodePromptOptions): Promis
 // ─────────────────────────────────────────────────────────────────────────────
 // expandOpenCodeMentions: @file, images, and URL auto-ingestion
 // ─────────────────────────────────────────────────────────────────────────────
-export async function expandOpenCodeMentions(rawPrompt: string): Promise<{
+export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSignal): Promise<{
   expandedPrompt: string;
   attachedFiles: string[];
   attachedImages: ImagePayload[];
@@ -2350,16 +2350,26 @@ export async function expandOpenCodeMentions(rawPrompt: string): Promise<{
   const attachedImages: ImagePayload[] = [];
   const contexts: string[] = [];
 
+  if (signal?.aborted) {
+    return { expandedPrompt: rawPrompt, attachedFiles, attachedImages };
+  }
+
   const urlRegex = /(?:@)?(https?:\/\/[^\s"'<>]+)/g;
   const urlMatches = Array.from(rawPrompt.matchAll(urlRegex));
   const seenUrls = new Set<string>();
 
   for (const match of urlMatches) {
+    if (signal?.aborted) break;
     const targetUrl = match[1].replace(/[.,;:!?)]+$/, '');
     if (!targetUrl || seenUrls.has(targetUrl)) continue;
     seenUrls.add(targetUrl);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
+    const onAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
     try {
       const res = await fetch(targetUrl, {
         signal: controller.signal,
@@ -2390,7 +2400,12 @@ export async function expandOpenCodeMentions(rawPrompt: string): Promise<{
     } catch {
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', onAbort);
     }
+  }
+
+  if (signal?.aborted) {
+    return { expandedPrompt: rawPrompt, attachedFiles, attachedImages };
   }
 
   const fileRegex = /(?:^|\s)@([a-zA-Z0-9_\-\.\/\\]+)/g;
@@ -2398,6 +2413,7 @@ export async function expandOpenCodeMentions(rawPrompt: string): Promise<{
   const seenPaths = new Set<string>();
 
   for (const match of fileMatches) {
+    if (signal?.aborted) break;
     const rawPath = match[1];
     if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) continue;
     const resolvedPath = path.resolve(process.cwd(), rawPath);
@@ -2446,6 +2462,7 @@ export async function expandOpenCodeMentions(rawPrompt: string): Promise<{
   const rawImageRegex = /(?:^|\s)["']?([a-zA-Z]:[\\/][^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp)|(?:\.{1,2}[\\/]|[a-zA-Z0-9_\-]+[\\/])[^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp))["']?(?=\s|$)/gi;
   const rawImageMatches = Array.from(rawPrompt.matchAll(rawImageRegex));
   for (const m of rawImageMatches) {
+    if (signal?.aborted) break;
     const rawPath = m[1].replace(/["']/g, '').trim();
     const resolvedPath = path.isAbsolute(rawPath) ? rawPath : path.resolve(process.cwd(), rawPath);
     if (fs.existsSync(resolvedPath) && !attachedImages.some(img => img.path === resolvedPath)) {

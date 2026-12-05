@@ -30,27 +30,55 @@ export interface FreeModelCandidate {
 }
 
 /**
- * Ultra-fast probe to test if a candidate model has active free tokens and returns 200 OK.
+ * Creates a probe-level AbortController that triggers on the probe timeout or
+ * whenever the caller's Escape/abort signal fires. Clean up with `cleanup()`.
  */
-async function probeCandidate(candidate: FreeModelCandidate): Promise<boolean> {
+function probeAbortSignal(
+  timeoutMs: number,
+  signal?: AbortSignal
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+/**
+ * Ultra-fast probe to test if a candidate model has active free tokens and returns 200 OK.
+ * Stops immediately when the user presses Escape during a model exploration scan.
+ */
+async function probeCandidate(candidate: FreeModelCandidate, signal?: AbortSignal): Promise<boolean> {
   const timeoutMs = 5000;
+  if (signal?.aborted) return false;
 
   if (candidate.provider === 'custom' && candidate.baseURL?.toLowerCase().includes('pollinations.ai')) {
     // Check health via /models without consuming the 1-per-45s anonymous inference cooldown
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const gate = probeAbortSignal(timeoutMs, signal);
     try {
-      const res = await fetch('https://text.pollinations.ai/models', { signal: controller.signal });
-      clearTimeout(timer);
+      const res = await fetch('https://text.pollinations.ai/models', { signal: gate.signal });
       return res.ok;
     } catch {
-      clearTimeout(timer);
       return false;
+    } finally {
+      gate.cleanup();
     }
   }
 
   if (candidate.provider === 'gemini') {
-    let timer: NodeJS.Timeout | undefined;
+    const gate = probeAbortSignal(timeoutMs, signal);
     try {
       const ai = new GoogleGenAI({ apiKey: candidate.apiKey });
       const normalized = normalizeGeminiModel(candidate.id);
@@ -62,20 +90,21 @@ async function probeCandidate(candidate: FreeModelCandidate): Promise<boolean> {
           config: { maxOutputTokens: 10 },
         }),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('PROBE_TIMEOUT')), timeoutMs);
+          const fail = () => reject(new Error('PROBE_ABORTED'));
+          if (gate.signal.aborted) fail();
+          else gate.signal.addEventListener('abort', fail, { once: true });
         }),
       ]);
-      if (timer) clearTimeout(timer);
       return Boolean(res && (res.text !== undefined || (res.candidates && res.candidates.length > 0)));
     } catch {
-      if (timer) clearTimeout(timer);
       return false;
+    } finally {
+      gate.cleanup();
     }
   }
 
   // OpenRouter / Custom / Groq / Local
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const gate = probeAbortSignal(timeoutMs, signal);
   try {
     const targetUrl = candidate.baseURL
       ? candidate.baseURL.replace(/\/+$/, '') + '/chat/completions'
@@ -83,7 +112,7 @@ async function probeCandidate(candidate: FreeModelCandidate): Promise<boolean> {
 
     const res = await fetch(targetUrl, {
       method: 'POST',
-      signal: controller.signal,
+      signal: gate.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${candidate.apiKey}`,
@@ -96,7 +125,6 @@ async function probeCandidate(candidate: FreeModelCandidate): Promise<boolean> {
         max_tokens: 10,
       }),
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       return false;
@@ -114,8 +142,9 @@ async function probeCandidate(candidate: FreeModelCandidate): Promise<boolean> {
     }
     return Boolean(data?.choices && data.choices.length > 0);
   } catch {
-    clearTimeout(timeout);
     return false;
+  } finally {
+    gate.cleanup();
   }
 }
 
@@ -127,8 +156,13 @@ export async function exploreAndSelectFreeModel(
   config: IUBCLIConfig,
   excludedModels: Set<string> = new Set(),
   silent: boolean = false,
-  persist: boolean = true
+  persist: boolean = true,
+  signal?: AbortSignal
 ): Promise<FreeModelCandidate | null> {
+  if (signal?.aborted) {
+    return null;
+  }
+
   if (!silent) {
     process.stdout.write(
       chalk.cyan('\nExploring all available models across providers to find active free tokens...\n')
@@ -207,8 +241,10 @@ export async function exploreAndSelectFreeModel(
     }
 
     // 3. Live tool-capable free models from OpenRouter API
+    if (signal?.aborted) return null;
     try {
       const liveFree = await fetchLiveOpenRouterFreeModels();
+      if (signal?.aborted) return null;
       for (const m of liveFree) {
         pushCandidate({
           id: m.id,
@@ -256,6 +292,7 @@ export async function exploreAndSelectFreeModel(
   }
 
   // 5. Local Ollama auto-discovered offline models (zero key)
+  if (signal?.aborted) return null;
   try {
     const localOllama = await detectLocalOllamaModels(500);
     for (const m of localOllama) {
@@ -291,15 +328,17 @@ export async function exploreAndSelectFreeModel(
   let testedCount = 0;
 
   for (let i = 0; i < candidatePool.length; i += chunkSize) {
+    if (signal?.aborted) return null;
     const chunk = candidatePool.slice(i, i + chunkSize);
     testedCount += chunk.length;
 
     const probePromises = chunk.map(async (candidate) => {
-      const ok = await probeCandidate(candidate);
+      const ok = await probeCandidate(candidate, signal);
       return ok ? candidate : null;
     });
 
     const results = await Promise.all(probePromises);
+    if (signal?.aborted) return null;
     const winner = results.find((r): r is FreeModelCandidate => r !== null);
 
     if (winner) {
