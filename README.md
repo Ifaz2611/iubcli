@@ -396,6 +396,8 @@ IUB CLI was built with the help of several open-source terminal coding agents as
 - [Gemini CLI](https://github.com/google-gemini/gemini-cli) — open-source terminal agent; reference for command structure, local workspace tooling, configuration flows, and Gemini provider integration patterns.
 - [Qwen Code](https://github.com/QwenLM/qwen-code) — open-source terminal coding agent; reference for multi-provider support, OpenAI-compatible endpoints, and agentic CLI features.
 
+
+
 ## License
 
 [MIT](license)
