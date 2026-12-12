@@ -280,7 +280,7 @@ function renderStickyHeaderLines(
     lines.push(
       brand('  IUB CLI v2.0') +
         chalk.dim(' • Developer: ') +
-        chalk.bold.hex('#00A3FF')('Ifaz MD Zahin') +
+        chalk.bold.hex('#00A3FF')('IMZ') +
         chalk.dim(' (@Ifaz2611)') +
         cwdTag
     );
@@ -300,13 +300,13 @@ function renderStickyHeaderLines(
 
   // 2. Developer Name & Workspace Path (Only if not compact)
   if (!compact) {
-    const devText = `Developer: Ifaz MD Zahin`;
+    const devText = `Developer: IMZ`;
     let rDevPlain = `  ${devText} (@Ifaz2611)`;
-    let devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('Ifaz MD Zahin') + chalk.dim(' (@Ifaz2611)');
+    let devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ') + chalk.dim(' (@Ifaz2611)');
 
     if (stringWidth(rDevPlain) > w) {
       rDevPlain = `  ${devText}`;
-      devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('Ifaz MD Zahin');
+      devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ');
     }
 
     let cwd = process.cwd();

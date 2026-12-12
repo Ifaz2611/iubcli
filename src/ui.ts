@@ -56,7 +56,7 @@ export function printBanner(provider?: string, model?: string, workspace?: strin
     `  ${dim('Language:')} ${chalk.bold.white('English')}`
   );
   console.log(
-    `  ${dim('Developer:')} ${chalk.bold.hex('#00A3FF')('Ifaz MD Zahin')}\n`
+    `  ${dim('Developer:')} ${chalk.bold.hex('#00A3FF')('IMZ')}\n`
   );
 
   if (provider && model) {
@@ -404,7 +404,7 @@ export function showHelp(): void {
   console.log(`  • ${chalk.green('Build:')}    "Build a full-stack Next.js portfolio website"`);
   console.log(`  • ${chalk.green('API:')}      "Create an Express REST API with JWT authentication"`);
   console.log(`  • ${chalk.green('UI:')}       "Create a responsive React counter component"`);
-  console.log(`\n  ${chalk.gray('Lead Developer & Creator:')} ${chalk.hex('#00A3FF').bold('Ifaz MD Zahin')} ${chalk.dim('(https://github.com/Ifaz2611)')}`);
+  console.log(`\n  ${chalk.gray('Lead Developer & Creator:')} ${chalk.hex('#00A3FF').bold('IMZ')} ${chalk.dim('(https://github.com/Ifaz2611)')}`);
   console.log(chalk.dim('─'.repeat(70)) + '\n');
 }
 
@@ -709,7 +709,7 @@ export function showAbout(): void {
   console.log(chalk.dim('─'.repeat(74)));
 
   console.log(`\n  ${chalk.bold.hex('#00A3FF')('CREATOR & LEAD DEVELOPER:')}`);
-  console.log(`  ${chalk.bold.white('Developer Name:')}       ${chalk.bold.hex('#00A3FF')('Ifaz MD Zahin')}`);
+  console.log(`  ${chalk.bold.white('Developer Name:')}       ${chalk.bold.hex('#00A3FF')('IMZ')}`);
   console.log(
     `  ${chalk.bold.white('GitHub Account:')}       ${chalk.bold.underline.cyan('https://github.com/Ifaz2611')} ${chalk.dim('(@Ifaz2611)')}`
   );
