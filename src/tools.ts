@@ -186,7 +186,12 @@ export async function listFiles(dirPath = '.'): Promise<string> {
   function scan(currentPath: string, depth = 0) {
     if (depth > 6) return; // Prevent excessive recursion depth
 
-    const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(currentPath, { withFileTypes: true });
+    } catch {
+      return; // Skip unreadable directories instead of aborting the whole listing
+    }
     for (const entry of entries) {
       if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.git')) {
         continue;

@@ -2408,7 +2408,7 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
     return { expandedPrompt: rawPrompt, attachedFiles, attachedImages };
   }
 
-  const fileRegex = /(?:^|\s)@([a-zA-Z0-9_\-\.\/\\]+)/g;
+  const fileRegex = /(?:^|\s)@([a-zA-Z0-9_\-\.\/\\:]+)/g;
   const fileMatches = Array.from(rawPrompt.matchAll(fileRegex));
   const seenPaths = new Set<string>();
 
@@ -2418,7 +2418,8 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
     if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) continue;
     const resolvedPath = path.resolve(process.cwd(), rawPath);
     if (seenPaths.has(resolvedPath)) continue;
-    if (fs.existsSync(resolvedPath)) {
+    try {
+      if (!fs.existsSync(resolvedPath)) continue;
       seenPaths.add(resolvedPath);
       const stat = fs.statSync(resolvedPath);
       if (stat.isFile()) {
@@ -2455,7 +2456,7 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
           attachedFiles.push(`@${rawPath}/`);
         } catch {}
       }
-    }
+    } catch {}
   }
 
   // Also auto-detect drag-and-dropped image files or direct image paths without @

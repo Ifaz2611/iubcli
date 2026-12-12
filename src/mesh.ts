@@ -836,6 +836,11 @@ export class MeshNode extends EventEmitter {
             }
           }
         }
+        // Peer socket missing or already closed: fail fast instead of
+        // leaving the request pending until the RPC timeout fires.
+        clearTimeout(timeoutTimer);
+        this.pendingRequests.delete(reqId);
+        resolve(`Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`);
       } else if (this.clientWs && this.clientWs.readyState === WebSocket.OPEN) {
         this.clientWs.send(raw);
       } else {
@@ -901,6 +906,9 @@ export class MeshNode extends EventEmitter {
             return;
           }
         }
+        clearTimeout(timeoutTimer);
+        this.pendingRequests.delete(reqId);
+        resolve(`Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`);
       } else if (this.clientWs && this.clientWs.readyState === WebSocket.OPEN) {
         this.clientWs.send(raw);
       } else {
