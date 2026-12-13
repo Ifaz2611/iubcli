@@ -7,66 +7,14 @@ import { markedTerminal } from 'marked-terminal';
 import { interactiveSelect } from './prompt.js';
 import { getAppVersion } from './config.js';
 import ora, { Ora } from 'ora';
-import {
-  accent,
-  c,
-  clip,
-  fit,
-  g,
-  indentBlock,
-  kv,
-  mark,
-  measure,
-  note,
-  renderTable,
-  rule,
-  section,
-  width,
-  wrapText,
-  group,
-  type Mode,
-} from './theme.js';
 
-// Initialize terminal markdown renderer with the Prompt Glyph palette.
-// Syntax highlighting keeps its own hues; prose, headings, links and inline
-// code are brought back to the blue/ink system.
+// Initialize terminal markdown renderer
 marked.use(
   markedTerminal({
-    width: Math.min(process.stdout.columns || 100, 100),
+    width: 100,
     reflowText: true,
     showSectionPrefix: false,
     unescape: true,
-    tab: 2,
-    emoji: false,
-    heading: (s: string) => c.ink.bold(s),
-    firstHeading: (s: string) => c.ink.bold(s),
-    strong: (s: string) => c.ink.bold(s),
-    em: (s: string) => c.muted.italic(s),
-    codespan: (s: string) => c.brandSoft(s),
-    blockquote: (s: string) => c.dim(s),
-    link: (s: string) => c.brandSoft.underline(s),
-    href: (s: string) => c.faint(s),
-    hr: (s: string) => c.faint(s),
-    tableOptions: {
-      style: { head: [], border: [] },
-      chars: {
-        top: '',
-        'top-mid': '',
-        'top-left': '',
-        'top-right': '',
-        bottom: '',
-        'bottom-mid': '',
-        'bottom-left': '',
-        'bottom-right': '',
-        left: '',
-        'left-mid': '',
-        mid: '',
-        'mid-mid': '',
-        right: '',
-        'right-mid': '',
-        middle: '  ',
-      },
-    },
   })
 );
 
@@ -81,296 +29,288 @@ export function renderMarkdown(content: string): string {
   }
 }
 
-/** Shorten a path from the left so the leaf stays visible. */
-function shortPath(input: string, max: number): string {
-  if (width(input) <= max) return input;
-  return g.ellipsis + input.slice(Math.max(0, input.length - (max - 1)));
-}
-
 /**
- * A margin annotation. One glyph, one tone, no box.
+ * Print the stylized dark-themed ASCII banner.
  */
-function notice(tone: (s: string) => string, title: string, lines: string[]): void {
-  const bar = tone('▌');
-  console.log('');
-  console.log(`${'  '}${bar} ${tone(title)}`);
-  for (const line of lines) {
-    console.log(`${'  '}${bar} ${line}`);
-  }
-  console.log('');
-}
+export function printBanner(provider?: string, model?: string, workspace?: string): void {
+  const brand = chalk.hex('#00A3FF').bold;
+  const accentGold = chalk.hex('#FFC72C').bold;
+  const dim = chalk.gray;
 
-/**
- * Print the wordmark and the session ledger.
- */
-export function printBanner(
-  provider?: string,
-  model?: string,
-  workspace?: string,
-  mode: Mode = 'build'
-): void {
-  const target = measure(74);
-  const version = c.faint(`v${getAppVersion()}`);
+  const asciiArt = `
+  ${brand('██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗')}
+  ${brand('██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║')}
+  ${brand('██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║')}
+  ${accentGold('██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║')}
+  ${accentGold('██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║')}
+  ${dim('╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝')}
+  `;
 
-  console.log('');
-  const wordmark = `${'  '}${c.brand(`${g.chevron}${g.markBuild}`)}  ${c.ink.bold('iub cli')}`;
-  const gap = Math.max(2, target - width(wordmark) - width(version));
-  console.log(wordmark + ' '.repeat(gap) + version);
-  console.log(`${'      '}${c.dim('autonomous terminal coding agent')}`);
+  console.log(asciiArt);
+  console.log(
+    `  ${chalk.bgHex('#003087').white.bold(` IUB CLI v${getAppVersion()} `)} ${chalk.hex('#00A3FF')(
+      'Next-Gen Autonomous BYOK Terminal Coding Agent'
+    )}`
+  );
+  console.log(
+    `  ${dim('Language:')} ${chalk.bold.white('English')}`
+  );
+  console.log(
+    `  ${dim('Developer:')} ${chalk.bold.hex('#00A3FF')('IMZ')}\n`
+  );
 
   if (provider && model) {
-    const tone = accent(mode);
-    const detail = [
-      `${tone(mark(mode))} ${tone(mode)}`,
-      c.ink(model),
-      c.dim(provider),
-    ].join(` ${c.faint(g.dot)} `);
-    console.log('');
-    console.log(`${'  '}${clip(detail, target)}`);
+    console.log(
+      `  ${dim('Provider:')} ${chalk.bold.cyan(provider)}  ` +
+        `${dim('Model:')} ${chalk.bold.green(model)}  ` +
+        `${dim('Workspace:')} ${chalk.gray(workspace || process.cwd())}`
+    );
   }
-
-  const cwd = workspace || process.cwd();
-  console.log(`${'  '}${c.faint('in')} ${c.muted(shortPath(cwd, target - 5))}`);
-
-  const commands =
-    target >= 66
-      ? [
-          [c.brand('/help'), 'commands'],
-          [c.brand('/mode'), 'switch'],
-          [c.brand('/agent'), 'models'],
-          [c.brand('/exit'), 'quit'],
-        ]
-      : [
-          [c.brand('/help'), 'commands'],
-          [c.brand('/exit'), 'quit'],
-        ];
-
-  console.log('');
   console.log(
-    `${'  '}${commands.map(([cmd, label]) => `${cmd} ${c.dim(label)}`).join(` ${c.faint(g.dot)} `)}`
+    `  ${dim('Commands:')} ${chalk.yellow('/mode')} ${dim('•')} ` +
+      `${chalk.yellow('/agent')} ${dim('•')} ` +
+      `${chalk.yellow('/doctor')} ${dim('•')} ` +
+      `${chalk.yellow('/stats')} ${dim('•')} ` +
+      `${chalk.yellow('/limits')} ${dim('•')} ` +
+      `${chalk.yellow('/help')} ${dim('•')} ${chalk.yellow('/exit')}`
   );
-  console.log(`${'  '}${rule(target)}`);
-  console.log('');
+  console.log(dim('─'.repeat(78)));
 }
 
 /**
- * Compact one-line state (used by hosts that pin a footer).
+ * Render the bottom status bar displaying active mode, model, and quick shortcuts.
  */
-export function renderStatusBar(mode: Mode, model: string, provider?: string): void {
-  const tone = accent(mode);
-  const parts = [
-    `${tone(mark(mode))} ${tone(mode)}`,
-    c.ink(model),
-    provider ? c.dim(provider) : '',
-  ].filter(Boolean);
-  console.log(`\n${'  '}${parts.join(` ${c.faint(g.dot)} `)}`);
+export function renderStatusBar(mode: 'build' | 'plan', model: string, provider?: string): void {
+  const isBuild = mode === 'build';
+  const modeBadge = isBuild
+    ? chalk.bgHex('#00C853').black.bold(' BUILD MODE ')
+    : chalk.bgHex('#FFB300').black.bold(' PLAN MODE ');
+
+  const modeText = isBuild
+    ? chalk.green.bold('Autonomous Coder')
+    : chalk.yellow.bold('Architect (Read-Only)');
+
+  const modelBadge = chalk.bgHex('#1A237E').white.bold(` ${model} `);
+  const cascadeBadge = chalk.bgHex('#002B5C').hex('#00A3FF').bold(' Auto-Cascade Active ');
+  const helpHint = chalk.dim('• /mode • /agent • /limits • /help');
+
+  console.log(`\n${modeBadge} ${modeText}  ${modelBadge}  ${cascadeBadge}  ${helpHint}`);
 }
 
 /**
- * Auto-cascade notification when a model hits a token or rate limit.
+ * Render sleek auto-cascade notification when a model token limit is reached.
  */
 export function renderCascadeNotice(fromModel: string, toModel: string, reason: string): void {
-  notice(c.brand, 'auto-cascade', [
-    `${c.dim('limit reached on')} ${c.muted(fromModel)}`,
-    `${c.dim('continuing with')} ${c.brandSoft(toModel)} ${c.faint(`(${reason})`)}`,
-    c.dim('context preserved · task resumes automatically'),
-  ]);
+  const cols = process.stdout.columns || 80;
+  const width = Math.max(36, Math.min(cols - 4, 70));
+  const border = chalk.hex('#FF9900')('─'.repeat(width));
+  process.stdout.write('\r\x1b[2K\n');
+  console.log(border);
+  console.log(
+    chalk.bgHex('#FF9900').black.bold(' AUTO-CASCADE ACTIVATED ') +
+      ' ' +
+      chalk.white.bold(`Token / Rate limit reached on: ${chalk.yellow(fromModel)}`)
+  );
+  console.log(
+    chalk.hex('#00A3FF').bold('Seamlessly continuing with: ') +
+      chalk.bold.cyan(toModel) +
+      chalk.gray(` (${reason})`)
+  );
+  console.log(chalk.gray('Your task and conversation continue without any loss of context.'));
+  console.log(border + '\n');
 }
 
 /**
- * Notification when the explorer finds a working free model.
+ * Render sleek auto-exploration notice when a working model with free tokens is discovered.
  */
-export function renderModelExplorationNotice(
-  model: string,
-  provider: string,
-  testedCount: number
-): void {
-  notice(c.brand, 'model explorer', [
-    `${c.dim('scanned')} ${c.muted(`${testedCount} model${testedCount === 1 ? '' : 's'}`)}`,
-    `${c.dim('active')} ${c.brandSoft(model)} ${c.faint(provider.toUpperCase())}`,
-    c.dim('free tokens verified · continuing'),
-  ]);
+export function renderModelExplorationNotice(model: string, provider: string, testedCount: number): void {
+  const cols = process.stdout.columns || 80;
+  const width = Math.max(36, Math.min(cols - 4, 70));
+  const border = chalk.hex('#00A3FF')('═'.repeat(width));
+  process.stdout.write('\r\x1b[2K\n');
+  console.log(border);
+  console.log(
+    chalk.bgHex('#002B5C').hex('#00A3FF').bold(' MODEL EXPLORER: FREE TOKENS DISCOVERED ') +
+      ' ' +
+      chalk.white.bold(`Scanned ${testedCount} model(s)`)
+  );
+  console.log(
+    chalk.green.bold('Selected Active Model: ') +
+      chalk.bold.cyan(model) +
+      chalk.gray(` [${provider.toUpperCase()}]`)
+  );
+  console.log(chalk.gray('Active free tokens verified. Seamlessly continuing your coding task...'));
+  console.log(border + '\n');
 }
 
 /**
- * Never-Stop rolling cooldown banner.
+ * Render Never-Stop rolling rate limit cooldown banner.
  */
 export function renderRollingRateLimitNotice(model: string, seconds: number, reason?: string): void {
-  notice(c.warn, 'cooling down', [
-    `${c.muted(model)} ${c.dim(`is rate limited · retrying in ${seconds}s automatically`)}`,
-    `${c.dim(reason ? reason : 'esc stops the run')}`,
-  ]);
+  const cols = process.stdout.columns || 80;
+  const width = Math.max(36, Math.min(cols - 4, 70));
+  const border = chalk.hex('#3B82F6')('─'.repeat(width));
+  process.stdout.write('\r\x1b[2K\n');
+  console.log(border);
+  console.log(
+    chalk.bgHex('#1E40AF').white.bold(' ROLLING RATE LIMIT COOLDOWN (NEVER-STOP) ') +
+      ' ' +
+      chalk.white.bold(`[${chalk.yellow(model)}]`)
+  );
+  console.log(
+    chalk.cyan.bold(`Auto-cooling down for ${seconds}s before automatic retry...`) +
+      chalk.gray(reason ? ` (${reason})` : '')
+  );
+  console.log(chalk.gray('IUB CLI will automatically resume. Press Esc to abort.'));
+  console.log(border + '\n');
 }
 
 /**
- * Approval gate before a write/edit/shell action.
+ * Display action details before executing a dangerous tool (write_file or run_command).
  */
 export async function askToolConfirmation(
   toolName: 'write_file' | 'run_command' | 'edit_file',
   summary: string
 ): Promise<'yes' | 'no' | 'all'> {
-  console.log('');
-  console.log(`${'  '}${c.brand(g.markBuild)} ${c.ink.bold('approval needed')} ${c.faint(g.dot)} ${c.brandSoft(toolName)}`);
-  console.log(indentBlock(summary.trim(), 4));
+  console.log('\n' + chalk.bgHex('#FF9900').black.bold('  SAFETY CONFIRMATION '));
+  console.log(
+    `${chalk.gray('Tool:')} ${chalk.cyan.bold(toolName)}`
+  );
+  console.log(`${chalk.gray('Details:')}\n${chalk.white(summary)}`);
 
   const choice = await interactiveSelect<'yes' | 'no' | 'all'>({
-    message: 'run this action?',
+    message: 'Allow IUB CLI to execute this action?',
     options: [
-      { value: 'yes', label: 'run it', hint: 'execute once' },
-      {
-        value: 'all',
-        label: 'run everything this session',
-        hint: 'auto-approve writes and shell commands until you exit',
-      },
-      { value: 'no', label: 'cancel', hint: 'leave the workspace untouched' },
+      { value: 'yes', label: chalk.green('Yes, execute this action') },
+      { value: 'all', label: chalk.cyan('Yes to ALL actions (Auto-approve for this session)') },
+      { value: 'no', label: chalk.red('No, cancel / reject this action') },
     ],
   });
 
-  if (!choice) return 'no';
+  if (!choice) {
+    return 'no';
+  }
+
   return choice;
 }
 
-/** Inline argument detail for a tool call. */
-function toolDetail(toolName: string, args: Record<string, any>): string {
-  switch (toolName) {
-    case 'write_file': {
-      const lines = typeof args.content === 'string' ? args.content.split('\n').length : 0;
-      return `${args.filePath ?? ''} ${c.faint(`${g.dot} ${lines} lines`)}`;
-    }
-    case 'edit_file':
-    case 'read_file':
-      return String(args.filePath ?? '');
-    case 'run_command':
-      return `${c.brandSoft('$')} ${args.command ?? ''}`;
-    case 'list_files':
-      return String(args.dirPath || '.');
-    case 'grep_search':
-      return `"${args.query ?? ''}"${args.filePattern ? ` ${c.faint(`in ${args.filePattern}`)}` : ''}`;
-    case 'find_files':
-      return String(args.pattern ?? '');
-    case 'fetch_url':
-      return String(args.url ?? '');
-    case 'web_search':
-      return String(args.query ?? '');
-    case 'peer_call_tool':
-      return `${args.peer ?? ''} ${c.faint(g.arrow)} ${args.tool ?? ''}`;
-    case 'peer_send_message':
-      return String(args.peer ?? '');
-    default:
-      return '';
-  }
-}
-
 /**
- * Render a tool invocation as one ledger row.
+ * Render tool call badge.
  */
 export function renderToolCall(toolName: string, args: Record<string, any>): void {
-  const detail = toolDetail(toolName, args);
-  const head = `${'  '}${c.brand('▸')} ${c.ink(toolName)}`;
-  const line = detail ? `${head}  ${c.muted(clip(detail, Math.max(20, measure(84) - width(toolName) - 8)))}` : head;
-  console.log(`\n${line}`);
+  const badge = chalk.bgHex('#0047AB').white.bold(`  TOOL: ${toolName} `);
+  console.log(`\n${badge}`);
+  if (toolName === 'write_file') {
+    console.log(chalk.gray(`Path: `) + chalk.cyan(args.filePath));
+    const lines = typeof args.content === 'string' ? args.content.split('\n').length : 0;
+    console.log(chalk.gray(`Lines: `) + chalk.yellow(`${lines} lines`));
+  } else if (toolName === 'edit_file') {
+    console.log(chalk.gray(`Editing: `) + chalk.cyan(args.filePath));
+  } else if (toolName === 'run_command') {
+    console.log(chalk.gray(`Command: `) + chalk.magenta.bold(args.command));
+  } else if (toolName === 'read_file') {
+    console.log(chalk.gray(`Reading: `) + chalk.cyan(args.filePath));
+  } else if (toolName === 'list_files') {
+    console.log(chalk.gray(`Directory: `) + chalk.cyan(args.dirPath || '.'));
+  } else if (toolName === 'grep_search') {
+    console.log(chalk.gray(`Searching for: `) + chalk.cyan.bold(args.query) + (args.filePattern ? chalk.gray(` in ${args.filePattern}`) : ''));
+  } else if (toolName === 'find_files') {
+    console.log(chalk.gray(`Pattern: `) + chalk.cyan.bold(args.pattern));
+  } else if (toolName === 'fetch_url') {
+    console.log(chalk.gray(`Fetching URL: `) + chalk.cyan.bold(args.url));
+  } else if (toolName === 'web_search') {
+    console.log(chalk.gray(`Searching web: `) + chalk.cyan.bold(args.query));
+  } else if (toolName === 'peer_call_tool') {
+    console.log(chalk.gray(`Peer: `) + chalk.cyan.bold(args.peer) + chalk.gray(` • Tool: `) + chalk.yellow(args.tool));
+  } else if (toolName === 'peer_send_message') {
+    console.log(chalk.gray(`Peer: `) + chalk.cyan.bold(args.peer));
+  }
 }
 
 /**
- * Render a tool result underneath its call.
+ * Render tool completion result.
  */
 export function renderToolResult(toolName: string, result: string, isError = false): void {
-  const body = result.trim();
   if (isError) {
-    const lines = body.split('\n').filter(Boolean);
-    console.log(`${'  '}${c.danger(g.cross)} ${c.danger(toolName)} ${c.dim(g.dot)} ${c.muted(clip(lines[0] || 'failed', measure(84) - 6))}`);
-    for (const line of lines.slice(1, 5)) {
-      console.log(`${'  '}  ${c.danger(clip(line, measure(84) - 4))}`);
-    }
-    return;
-  }
-
-  const lines = body.split('\n').filter((l) => l.trim().length > 0);
-  if (lines.length <= 1 && width(body) <= Math.min(96, measure(96))) {
-    console.log(`${'  '}${c.brand(g.tick)} ${c.muted(clip(body || 'done', Math.min(96, measure(96)) - 4))}`);
-    return;
-  }
-
-  console.log(
-    `${'  '}${c.brand(g.tick)} ${c.ink(toolName)} ${c.faint(`${g.dot} ${lines.length} lines`)}`
-  );
-  for (const line of lines.slice(0, 6)) {
-    console.log(`${'  '}${c.faint(g.rail)} ${c.dim(clip(line, measure(84) - 4))}`);
-  }
-  if (lines.length > 6) {
-    console.log(`${'  '}${c.faint(g.rail)} ${c.faint(`${g.ellipsis} ${lines.length - 6} more`)}`);
+    console.log(chalk.red(`[${toolName} error]: ${result.trim()}`));
+  } else {
+    // Truncate overly long result previews in UI
+    const preview = result.length > 300 ? result.slice(0, 300) + '...\n' + chalk.dim(`(truncated ${result.length} chars)`) : result;
+    console.log(chalk.green(`[${toolName} completed]:`));
+    console.log(chalk.dim(preview.trim()));
   }
 }
 
 /**
- * A cursor-block spinner: the icon's block blinking in place.
+ * Create an ora spinner instance.
  */
 export function createSpinner(text: string): Ora {
   return ora({
-    text: c.muted(text),
-    color: 'blue',
-    spinner: {
-      interval: 120,
-      frames: ['▰', '▱', '▯', '▱'],
-    },
+    text: chalk.cyan(text),
+    color: 'cyan',
+    spinner: 'dots',
     stream: process.stdout,
     discardStdin: false,
   });
 }
 
 /**
- * Priority task dispatch.
+ * Render Antigravity-style Priority Task Banner
  */
-export function renderPriorityTaskBanner(task: string, model: string, mode: Mode): void {
-  const tone = accent(mode);
-  console.log('');
-  console.log(`${'  '}${c.brand('▸')} ${c.ink.bold('priority task')}`);
-  console.log(kv('task', c.muted(wrapText(task, measure(84) - 16)[0] || task)));
-  console.log(kv('model', `${tone(model)} ${c.faint(g.dot)} ${tone(mode)} mode`));
-  console.log(kv('stop', `${c.dim('esc')} ${c.faint('stops the run cleanly')}`));
-  console.log('');
+export function renderPriorityTaskBanner(task: string, model: string, mode: 'build' | 'plan'): void {
+  const border = chalk.hex('#00A3FF')('═'.repeat(78));
+  console.log('\n' + border);
+  console.log(
+    chalk.bgHex('#00A3FF').black.bold(' [PRIORITY TASK DISPATCH] ') +
+      ' ' +
+      chalk.white.bold('Executing specific priority task first (Antigravity mode)')
+  );
+  console.log(
+    `  ${chalk.gray('Selected Model:')} ${chalk.bold.hex('#00A3FF')(model)}  ` +
+      `${chalk.gray('Mode:')} ${mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')}  ` +
+      `${chalk.gray('(Press')} ${chalk.yellow.bold('Esc')} ${chalk.gray('anytime to stop)')}`
+  );
+  console.log(`  ${chalk.gray('Task:')} ${chalk.cyan.bold(task)}`);
+  console.log(border + '\n');
 }
 
 /**
- * Escape-key interruption.
+ * Render clean interruption notice when Escape key is pressed.
  */
 export function renderInterruptedNotice(): void {
-  notice(c.danger, 'stopped', [
-    c.dim('escape pressed · generation halted · subprocesses terminated'),
-    c.faint('returned to the prompt'),
-  ]);
-}
-
-/**
- * System health report.
- */
-export function renderDoctorReport(
-  checks: { name: string; status: 'ok' | 'warn' | 'error'; detail: string }[]
-): void {
-  section('system check', 'runtime, workspace, tools and provider');
-  const nameWidth = Math.max(...checks.map((x) => width(x.name)), 10) + 2;
-  for (const check of checks) {
-    const glyph =
-      check.status === 'ok' ? c.brand(g.tick) : check.status === 'warn' ? c.warn(g.warn) : c.danger(g.cross);
-    const name = check.status === 'error' ? c.danger(check.name) : c.muted(check.name);
-    const detailRoom = Math.max(12, measure(90) - nameWidth - 6);
-    console.log(`${'  '}${glyph} ${fit(name, nameWidth)} ${c.dim(clip(check.detail, detailRoom))}`);
-  }
-  const passed = checks.filter((x) => x.status === 'ok').length;
-  const warned = checks.filter((x) => x.status === 'warn').length;
-  const failed = checks.filter((x) => x.status === 'error').length;
-  console.log('');
   console.log(
-    `${'  '}${c.dim(`${checks.length} checks`)} ${c.faint(g.dot)} ${c.brand(`${passed} pass`)}` +
-      (warned ? ` ${c.faint(g.dot)} ${c.warn(`${warned} warn`)}` : '') +
-      (failed ? ` ${c.faint(g.dot)} ${c.danger(`${failed} fail`)}` : '') +
-      (failed ? `  ${c.dim('· run /config to repair provider settings')}` : '')
+    '\n' +
+      chalk.bgHex('#FF3366').white.bold('  EXECUTION STOPPED ') +
+      ' ' +
+      chalk.yellow.bold('Model stopped working by user (Escape key pressed).') +
+      '\n' +
+      chalk.gray('Processes terminated cleanly. Returned to IUB CLI prompt.\n')
   );
-  console.log('');
 }
 
 /**
- * Live session intelligence.
+ * Render system diagnostic report (OpenCode /doctor style)
+ */
+export function renderDoctorReport(checks: { name: string; status: 'ok' | 'warn' | 'error'; detail: string }[]): void {
+  const border = chalk.hex('#00A3FF')('═'.repeat(74));
+  console.log('\n' + border);
+  console.log(chalk.bgHex('#003087').white.bold(' IUB CLI SYSTEM DOCTOR (SYSTEM HEALTH REPORT) '));
+  console.log(chalk.gray('Comprehensive diagnostic check of your agent environment:\n'));
+
+  for (const c of checks) {
+    const symbol =
+      c.status === 'ok'
+        ? chalk.green.bold('  [PASS]')
+        : c.status === 'warn'
+        ? chalk.yellow.bold('   [WARN]')
+        : chalk.red.bold('  [FAIL]');
+    console.log(`${symbol} ${chalk.white.bold(c.name)}: ${chalk.gray(c.detail)}`);
+  }
+  console.log(border + '\n');
+}
+
+/**
+ * Render Live Session Intelligence & Cost Tracker (/stats or /cost)
  */
 export function renderSessionStats(stats: {
   model: string;
@@ -383,360 +323,255 @@ export function renderSessionStats(stats: {
   estimatedCostSavedUsd: number;
   filesTouched: number;
 }): void {
-  section('session');
-  const tone = stats.mode === 'plan' ? accent('plan') : accent('build');
-  console.log(kv('provider', c.muted(stats.provider)));
-  console.log(kv('model', c.ink(stats.model)));
-  console.log(kv('mode', tone(stats.mode)));
-  console.log(kv('calls', c.muted(String(stats.totalRequests))));
-  console.log(
-    kv(
-      'tokens',
-      `${c.ink(stats.totalTokens.toLocaleString())} ${c.dim(
-        `prompt ${stats.promptTokens.toLocaleString()} ${g.dot} completion ${stats.completionTokens.toLocaleString()}`
-      )}`
-    )
-  );
-  console.log(kv('saved', `${c.brand(`$${stats.estimatedCostSavedUsd.toFixed(3)}`)} ${c.faint('vs commercial APIs')}`));
-  console.log(kv('files', c.muted(`${stats.filesTouched} touched`)));
-  console.log(`${'  '}${rule(measure(58))}`);
-  console.log('');
-}
-
-/** Two-column command ledger. */
-function commandRows(rows: Array<[string, string]>, indent = 2): void {
-  const widthCmd = Math.max(...rows.map(([cmd]) => width(cmd))) + 2;
-  for (const [cmd, desc] of rows) {
-    console.log(`${' '.repeat(indent)}${c.brand(fit(cmd, widthCmd))}${c.muted(desc)}`);
-  }
+  const border = chalk.hex('#00A3FF')('─'.repeat(70));
+  console.log('\n' + border);
+  console.log(chalk.bgHex('#1A237E').white.bold(' LIVE SESSION INTELLIGENCE & SAVINGS (OpenCode Style) '));
+  console.log(chalk.dim('─'.repeat(70)));
+  console.log(`  ${chalk.gray('Active Provider:')}    ${chalk.bold.cyan(stats.provider)}`);
+  console.log(`  ${chalk.gray('Selected Model:')}     ${chalk.bold.green(stats.model)}`);
+  console.log(`  ${chalk.gray('Current Mode:')}       ${stats.mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')}`);
+  console.log(`  ${chalk.gray('Total LLM Calls:')}    ${chalk.bold.yellow(stats.totalRequests)} calls`);
+  console.log(`  ${chalk.gray('Total Tokens Used:')}  ${chalk.bold.white(stats.totalTokens.toLocaleString())} tokens ${chalk.dim(`(Prompt: ${stats.promptTokens.toLocaleString()} • Completion: ${stats.completionTokens.toLocaleString()})`)}`);
+  console.log(`  ${chalk.gray('Estimated Savings:')}  ${chalk.bold.hex('#00A3FF')(`$${stats.estimatedCostSavedUsd.toFixed(3)} USD`)} ${chalk.dim('(vs commercial GPT-4 / Opus)')}`);
+  console.log(`  ${chalk.gray('Files Touched:')}      ${chalk.bold.cyan(stats.filesTouched)} file(s)`);
+  console.log(border + '\n');
 }
 
 /**
- * Help manual.
+ * Show a styled help manual.
  */
 export function showHelp(): void {
-  section('help', 'everything this terminal can do');
+  console.log('\n' + chalk.bold.hex('#00A3FF')('IUB CLI Help & Usage Guide'));
+  console.log(chalk.dim('─'.repeat(70)));
+  console.log(`${chalk.yellow.bold('Agent Modes (OpenCode Style):')}`);
+  console.log(`  ${chalk.green.bold('BUILD Mode')}   - Autonomous full-stack coder. Can create/edit files & run terminal commands.`);
+  console.log(`  ${chalk.yellow.bold('PLAN Mode')}    - Senior Architect. Read-only codebase investigation & step-by-step planning.`);
+  console.log(`\n${chalk.yellow.bold('Slash Commands in Chat (OpenCode & Antigravity Style):')}`);
+  console.log(`  ${chalk.cyan('/explore')}      - Explore all models and auto-select the model with active free tokens (alias: /find-model, /scan)`);
+  console.log(`  ${chalk.cyan('/image')}        - Paste screenshot from system clipboard or stage an image (alias: /screenshot, /pic)`);
+  console.log(`  ${chalk.cyan('/task <query>')} - Push and execute a specific task first with priority (like Antigravity)`);
+  console.log(`  ${chalk.cyan('/urgent <q>')}   - Alias for priority task dispatch (also supports "urgent: <task>")`);
+  console.log(`  ${chalk.cyan('/mode')}        - Toggle or select between BUILD mode and PLAN mode`);
+  console.log(`  ${chalk.cyan('/plan')}        - Switch instantly to PLAN mode (architectural read-only)`);
+  console.log(`  ${chalk.cyan('/build')}       - Switch instantly to BUILD mode (autonomous coding & execution)`);
+  console.log(`  ${chalk.cyan('/agent')}       - OpenCode AI agent & model selector (Free, Zen Roster, Gemini, DeepSeek, HY4, GLM, Groq)`);
+  console.log(`  ${chalk.cyan('/model [name]')} - Switch model anytime (alias: /m, /models) or press ${chalk.yellow.bold('Tab')} in prompt`);
+  console.log(`  ${chalk.cyan('/provider')}    - Switch AI provider (Gemini, OpenRouter, Custom)`);
+  console.log(`  ${chalk.cyan('/doctor')}      - Run automated environment & configuration diagnostic health check`);
+  console.log(`  ${chalk.cyan('/stats')}       - View live session tokens, LLM calls, and estimated dollar savings`);
+  console.log(`  ${chalk.cyan('/diff')}        - Show files modified or created in this session`);
+  console.log(`  ${chalk.cyan('/undo')}        - Revert the most recent file change made by agent`);
+  console.log(`  ${chalk.cyan('/git')}         - View git branch, modified files, and recent commits`);
+  console.log(`  ${chalk.cyan('/tree')}        - View elegant Unicode directory tree of workspace`);
+  console.log(`  ${chalk.cyan('/detect')}      - View detected project stack, package manager & scripts`);
+  console.log(`  ${chalk.cyan('/compact')}     - Compact conversation history to free context window`);
+  console.log(`  ${chalk.cyan('/session')}     - View active session status, files touched & memory`);
+  console.log(`  ${chalk.cyan('/peers')}       - View connected cross-instance mesh peers (e.g. backend, frontend)`);
+  console.log(`  ${chalk.cyan('/role')}        - View or change instance role (/role frontend, /role backend)`);
+  console.log(`  ${chalk.cyan('/send')}        - Send direct message to a peer (/send backend <message>)`);
+  console.log(`  ${chalk.cyan('/limits')}      - View complete token limits, context windows & rate limits for all models (alias: /limit, /tokens)`);
+  console.log(`  ${chalk.cyan('/renewal')}     - Display live token renewal countdown timer and reset schedules (alias: /countdown)`);
+  console.log(`  ${chalk.cyan('/guide')}       - Direct free API links & models guide (Free API Guide)`);
+  console.log(`  ${chalk.cyan('/config')}      - Full interactive configuration wizard`);
+  console.log(`  ${chalk.cyan('/about')}       - View developer information, GitHub account & project details`);
+  console.log(`  ${chalk.cyan('/clear')}       - Clear conversation history / reset memory`);
+  console.log(`  ${chalk.cyan('/exit')}        - Exit IUB CLI session`);
+  console.log(`\n${chalk.yellow.bold('OpenCode & Antigravity Interactive Input Controls:')}`);
+  console.log(`  • ${chalk.green.bold('Screenshot / Image')}: Run ${chalk.cyan('/image')} to paste from clipboard, or mention ${chalk.cyan('@screenshot.png')} / drag-drop an image.`);
+  console.log(`  • ${chalk.green.bold('Pasting Safety')}  : Bracketed paste protection enabled! Pasting code, JSON or multi-line logs`);
+  console.log(`                     ${chalk.dim('never auto-submits. It captures cleanly and waits for your Enter key.')}`);
+  console.log(`  • ${chalk.green.bold('@ Mentions')}     : Type ${chalk.cyan('@path/to/file')} (e.g. ${chalk.cyan('@package.json')}) or ${chalk.cyan('@dir/')} to auto-ingest.`);
+  console.log(`  • ${chalk.green.bold('Web Ingestion')}  : Include any ${chalk.cyan('https://...')} link to auto-fetch documentation or APIs.`);
+  console.log(`  • ${chalk.green.bold('Shift + Enter')}  : Insert a new line (${chalk.cyan('Alt+Enter')} or ${chalk.cyan('Ctrl+J')}) for multiline writing.`);
+  console.log(`  • ${chalk.green.bold('Enter')}          : Submit your prompt to the active AI agent.`);
+  console.log(`  • ${chalk.green.bold('Escape')}         : Clear input buffer while typing; stops agent immediately while running.`);
 
-  group('modes');
-  console.log(`${'  '}${accent('build')(`${g.markBuild} build`)} ${c.dim('full tool access · writes files · runs commands')}`);
-  console.log(`${'  '}${accent('plan')(`${g.markPlan} plan`)}  ${c.dim('read-only · investigates the codebase · proposes a plan')}`);
+  console.log(`\n${chalk.yellow.bold('Autonomous Tool Capabilities (12 Built-in Tools):')}`);
+  console.log(`  1. ${chalk.bold('list_files')}   - Lists workspace files (ignoring node_modules, .git)`);
+  console.log(`  2. ${chalk.bold('read_file')}    - Reads contents of any file in workspace`);
+  console.log(`  3. ${chalk.bold('write_file')}   - Creates directories and writes new files (BUILD mode)`);
+  console.log(`  4. ${chalk.bold('edit_file')}    - Surgically replaces code blocks in existing files (BUILD mode)`);
+  console.log(`  5. ${chalk.bold('run_command')}  - Runs commands sequentially one by one (BUILD mode)`);
+  console.log(`  6. ${chalk.bold('grep_search')}  - Fast text/regex search across workspace files`);
+  console.log(`  7. ${chalk.bold('find_files')}   - Finds files by wildcard patterns (e.g. "*.json")`);
+  console.log(`  8. ${chalk.bold('fetch_url')}    - Fetches web/API documentation directly`);
+  console.log(`  9. ${chalk.bold('web_search')}   - Autonomous web search for docs, APIs & solutions`);
+  console.log(`  10. ${chalk.bold('list_peers')}  - Discovers connected peer instances across the mesh`);
+  console.log(`  11. ${chalk.bold('peer_call_tool')} - Triggers tools on peer instances across workspaces safely`);
+  console.log(`  12. ${chalk.bold('peer_send_message')} - Sends structured messages/contracts to peer instances`);
 
-  group('model and session');
-  commandRows([
-    ['/agent', 'open the model selector (alias /model, /m)'],
-    ['/model <name>', 'switch model directly'],
-    ['/provider', 'switch provider'],
-    ['/explore', 'scan for a free model with live tokens'],
-    ['/mode', 'choose build or plan'],
-    ['/plan, /build', 'jump straight to a mode'],
-    ['/compact', 'compress conversation history'],
-    ['/session', 'session status, files touched, memory'],
-    ['/clear', 'reset conversation memory'],
-    ['/image', 'attach a clipboard screenshot or image file'],
-    ['/task <text>', 'run one task first (alias /urgent)'],
-  ]);
-
-  group('workspace');
-  commandRows([
-    ['/diff', 'files changed in this session'],
-    ['/undo', 'revert the last agent change'],
-    ['/git', 'branch, working tree, recent commits'],
-    ['/tree [dir]', 'Unicode directory tree'],
-    ['/detect', 'project stack, package manager, scripts'],
-  ]);
-
-  group('diagnostics');
-  commandRows([
-    ['/doctor', 'environment and provider health check'],
-    ['/stats', 'tokens, calls, estimated savings'],
-    ['/limits', 'context windows, rate limits, quotas'],
-    ['/renewal', 'next quota reset and provider schedule'],
-  ]);
-
-  group('workspace mesh');
-  commandRows([
-    ['/peers', 'connected CLI instances'],
-    ['/role [name]', 'set this instance role'],
-    ['/send <peer> <msg>', 'message another instance'],
-  ]);
-
-  group('input');
-  const inputLines = [
-    `${c.brand('@path')} ${c.dim('ingests a file or directory into the prompt')}`,
-    `${c.brand('https://…')} ${c.dim('fetches a page and attaches it')}`,
-    `${c.brand('shift+enter')} ${c.dim('newline · alt+enter and ctrl+j also work')}`,
-    `${c.brand('↑ / ↓')} ${c.dim('walk command history')}`,
-    `${c.brand('tab')} ${c.dim('open the model selector')}`,
-    `${c.brand('esc')} ${c.dim('clear the input, or stop a running agent')}`,
-    `${c.brand('ctrl+c')} ${c.dim('exit')}`,
-  ];
-  for (const line of inputLines) console.log(`${'  '}${line}`);
-
-  group('tools');
-  const tools: Array<[string, string]> = [
-    ['list_files', 'list workspace files'],
-    ['read_file', 'read any file in the workspace'],
-    ['write_file', 'create a file (build mode)'],
-    ['edit_file', 'surgical replacement (build mode)'],
-    ['run_command', 'execute shell commands (build mode)'],
-    ['grep_search', 'text or regex search'],
-    ['find_files', 'wildcard file lookup'],
-    ['fetch_url', 'fetch docs or an API'],
-    ['web_search', 'search the web'],
-    ['list_peers', 'discover mesh instances'],
-    ['peer_call_tool', 'run a tool on a peer'],
-    ['peer_send_message', 'send a contract to a peer'],
-  ];
-  const toolWidth = Math.max(...tools.map(([name]) => width(name))) + 2;
-  for (const [name, desc] of tools) {
-    console.log(`${'  '}${c.ink(fit(name, toolWidth))}${c.dim(desc)}`);
-  }
-
-  group('try');
-  console.log(`${'  '}${c.muted('build a Next.js portfolio site')}`);
-  console.log(`${'  '}${c.muted('create an Express API with JWT auth')}`);
-  console.log(`${'  '}${c.muted('review this repo and write the plan first')}`);
-
-  console.log('');
-  console.log(`${'  '}${rule(measure(74))}`);
-  console.log(
-    `${'  '}${c.dim('system')} ${c.brand('/guide')} ${c.dim('free keys')} ${c.faint(g.dot)} ${c.brand('/config')} ${c.dim('setup')} ${c.faint(g.dot)} ${c.brand('/about')} ${c.dim('credits')}`
-  );
-  console.log(`${'  '}${c.faint('IMZ · github.com/Ifaz2611')}`);
-  console.log('');
+  console.log(`\n${chalk.yellow.bold('Example Prompts (English):')}`);
+  console.log(`  • ${chalk.green('Build:')}    "Build a full-stack Next.js portfolio website"`);
+  console.log(`  • ${chalk.green('API:')}      "Create an Express REST API with JWT authentication"`);
+  console.log(`  • ${chalk.green('UI:')}       "Create a responsive React counter component"`);
+  console.log(`\n  ${chalk.gray('Lead Developer & Creator:')} ${chalk.hex('#00A3FF').bold('IMZ')} ${chalk.dim('(https://github.com/Ifaz2611)')}`);
+  console.log(chalk.dim('─'.repeat(70)) + '\n');
 }
 
 /**
- * Free API key guide.
+ * Show a comprehensive guide with updated links for getting free API keys and models.
  */
 export function showFreeApiKeyGuide(): void {
-  const target = measure(80);
-  section('free api keys', 'no credit card · published free tiers');
+  const line = chalk.dim('─'.repeat(78));
+  console.log('\n' + chalk.bgHex('#003087').white.bold(' FREE API KEYS & MODELS GUIDE (100% Free Coding Tier) '));
+  console.log(chalk.gray('Get free API keys with generous quotas for IUB CLI - no credit card required!\n'));
 
-  const entry = (
-    index: string,
-    title: string,
-    link: string,
-    rows: Array<[string, string]>,
-    models: string[]
-  ): void => {
-    console.log('');
-    console.log(`${'  '}${c.faint(index)}  ${c.ink.bold(title)}`);
-    console.log(kv('link', c.brandSoft.underline(link), 10));
-    for (const [label, value] of rows) console.log(kv(label, value, 10));
-    if (models.length) {
-      console.log(`${'  '}  ${c.dim('models')}`);
-      for (const model of models) console.log(`${'  '}    ${c.muted(model)}`);
-    }
-  };
+  // 1. Google Gemini
+  console.log(chalk.bold.hex('#00A3FF')('1. Google Gemini (Google AI Studio) - RECOMMENDED'));
+  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://aistudio.google.com/apikey')}`);
+  console.log(`   ${chalk.gray('Steps:')} Sign in with Google -> Click "${chalk.white('Create API Key')}" -> Copy key.`);
+  console.log(`   ${chalk.gray('Best Free Model:')} ${chalk.bold.yellow('gemini-3.5-flash-lite')} (100% Free, flagship speed & 1,500 RPD)`);
+  console.log(`   ${chalk.gray('Alternative Free Models:')} ${chalk.white('gemini-3.1-flash-lite, gemma-4-31b-it, gemini-3.5-flash')}`);
+  console.log(`   ${chalk.gray('Quota:')} Free tier gives 15 Requests/min & 1,500 Requests/day for free!\n`);
 
-  entry(
-    '01',
-    'google gemini',
-    'https://aistudio.google.com/apikey',
-    [
-      ['steps', c.muted('sign in with google → create api key → copy')],
-      ['quota', c.muted('15 requests/min · 1,500 requests/day')],
-      ['note', c.dim('best free default for this agent')],
-    ],
-    ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemini-3.5-flash']
-  );
+  // 2. OpenRouter Free Models
+  console.log(chalk.bold.hex('#00A3FF')('2. OpenRouter (Access 14+ 100% Free Frontier Models)'));
+  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://openrouter.ai/keys')}`);
+  console.log(`   ${chalk.gray('Steps:')} Sign in with GitHub/Google -> Click "${chalk.white('Create Key')}" -> Copy key.`);
+  console.log(`   ${chalk.gray('Top Free Agent Models (Zero Cost):')}`);
+  console.log(`     • ${chalk.yellow('openrouter/free')} (Auto Best Free Model - Zero downtime)`);
+  console.log(`     • ${chalk.yellow('particle-ai/particle-1:free')} (1 Million token context agentic coding model)`);
+  console.log(`     • ${chalk.yellow('nvidia/nemotron-3-ultra-550b-a55b:free')} (Massive 550B frontier model, 1M context)`);
+  console.log(`     • ${chalk.yellow('google/gemma-4-31b-it:free')} (Google DeepMind 31B code instruction model)`);
+  console.log(`     • ${chalk.yellow('google/gemma-4-26b-a4b-it:free')} (Google Gemma MoE coding model)`);
+  console.log(`     • ${chalk.yellow('nvidia/nemotron-3.5-lightning:free')} (1M token context ultra-fast MoE)`);
+  console.log(`     • ${chalk.yellow('baidu/ernie-5.5-flash-preview:free')} (1M token context foundation model)`);
+  console.log(`     • ${chalk.yellow('inclusionai/ling-3.2-flash:free')} (1M token context hybrid reasoning)`);
+  console.log(`   ${chalk.gray('Quota:')} 100% Free with zero payment or credit card needed!\n`);
 
-  entry(
-    '02',
-    'openrouter',
-    'https://openrouter.ai/keys',
-    [
-      ['steps', c.muted('sign in with github or google → create key → copy')],
-      ['quota', c.muted('100% free routes · no card required')],
-    ],
-    [
-      'openrouter/free',
-      'particle-ai/particle-1:free',
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
-      'google/gemma-4-31b-it:free',
-      'google/gemma-4-26b-a4b-it:free',
-      'nvidia/nemotron-3.5-lightning:free',
-      'baidu/ernie-5.5-flash-preview:free',
-      'inclusionai/ling-3.2-flash:free',
-    ]
-  );
+  // 3. DeepSeek Platform
+  console.log(chalk.bold.hex('#00D2FF')('3. DeepSeek Platform (5,000,000 Free Tokens - SOTA Coding)'));
+  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://platform.deepseek.com')}`);
+  console.log(`   ${chalk.gray('Steps:')} Sign up with Email/Google -> Create API Key -> 5 Million free tokens credited.`);
+  console.log(`   ${chalk.gray('In IUB CLI:')} Select "${chalk.white('Custom OpenAI-Compatible')}"`);
+  console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.deepseek.com/v1')}`);
+  console.log(`   ${chalk.gray('Models:')} ${chalk.yellow('deepseek-chat')} (V3 Coding), ${chalk.yellow('deepseek-reasoner')} (R1 Chain-of-Thought)`);
+  console.log(`   ${chalk.gray('Quota:')} 5,000,000 free tokens upon registration!\n`);
 
-  entry(
-    '03',
-    'deepseek platform',
-    'https://platform.deepseek.com',
-    [
-      ['steps', c.muted('sign up → create api key → 5M tokens credited')],
-      ['in iubcli', c.muted('choose "custom openai-compatible"')],
-      ['base url', c.muted('https://api.deepseek.com/v1')],
-      ['quota', c.muted('5,000,000 starter tokens')],
-    ],
-    ['deepseek-chat', 'deepseek-reasoner']
-  );
+  // 4. Groq (Blazing Fast Inference)
+  console.log(chalk.bold.hex('#00A3FF')('4. Groq Cloud (Ultra-Fast 500+ tokens/sec - Free Tier)'));
+  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://console.groq.com/keys')}`);
+  console.log(`   ${chalk.gray('Steps:')} Select "${chalk.white('Custom OpenAI-Compatible')}" in IUB CLI.`);
+  console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.groq.com/openai/v1')}`);
+  console.log(`   ${chalk.gray('Free Models:')} ${chalk.yellow('deepseek-r1-distill-llama-70b')}, ${chalk.yellow('llama-3.3-70b-versatile')}, ${chalk.yellow('qwen-2.5-coder-32b')}`);
+  console.log(`   ${chalk.gray('Quota:')} 14,400 Requests per day free!\n`);
 
-  entry(
-    '04',
-    'groq cloud',
-    'https://console.groq.com/keys',
-    [
-      ['in iubcli', c.muted('choose "custom openai-compatible"')],
-      ['base url', c.muted('https://api.groq.com/openai/v1')],
-      ['quota', c.muted('14,400 requests/day · 500+ tokens/sec')],
-    ],
-    ['deepseek-r1-distill-llama-70b', 'llama-3.3-70b-versatile', 'qwen-2.5-coder-32b']
-  );
+  // 5. Cerebras Cloud (1,800+ tokens/sec - Free Tier)
+  console.log(chalk.bold.hex('#00A3FF')('5. Cerebras Cloud (World\'s Fastest 1,800+ tokens/sec - Free Tier)'));
+  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://cloud.cerebras.ai')}`);
+  console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.cerebras.ai/v1')}`);
+  console.log(`   ${chalk.gray('Free Models:')} ${chalk.yellow('llama3.3-70b')}, ${chalk.yellow('llama3.1-8b')} (128k Context)`);
+  console.log(`   ${chalk.gray('Quota:')} Free tier available with ultra-low latency!\n`);
 
-  entry(
-    '05',
-    'cerebras cloud',
-    'https://cloud.cerebras.ai',
-    [
-      ['in iubcli', c.muted('choose "custom openai-compatible"')],
-      ['base url', c.muted('https://api.cerebras.ai/v1')],
-      ['quota', c.muted('free tier · 1,800+ tokens/sec')],
-    ],
-    ['llama3.3-70b', 'llama3.1-8b']
-  );
+  // 6. Local Offline Models (Ollama)
+  console.log(chalk.bold.hex('#00A3FF')('6. Local Offline (100% Private, Free & Offline via Ollama)'));
+  console.log(`   ${chalk.gray('Download:')} ${chalk.bold.underline.cyan('https://ollama.com')}`);
+  console.log(`   ${chalk.gray('Run in Terminal:')} ${chalk.white('ollama run qwen2.5-coder')}`);
+  console.log(`   ${chalk.gray('In IUB CLI:')} Choose "${chalk.white('Custom OpenAI-Compatible')}"`);
+  console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('http://localhost:11434/v1')}`);
+  console.log(`   ${chalk.gray('API Key:')} Any text (e.g. ${chalk.white('ollama')})\n`);
 
-  entry(
-    '06',
-    'local ollama',
-    'https://ollama.com',
-    [
-      ['run', c.muted('ollama run qwen2.5-coder')],
-      ['in iubcli', c.muted('choose "custom openai-compatible"')],
-      ['base url', c.muted('http://localhost:11434/v1')],
-      ['api key', c.muted('any text, e.g. "ollama"')],
-      ['quota', c.muted('unlimited · private · offline')],
-    ],
-    []
-  );
-
-  console.log('');
-  console.log(`${'  '}${rule(target)}`);
-  console.log(`${'  '}${c.dim('switch anytime with')} ${c.brand('/provider')} ${c.dim('or')} ${c.brand('/config')}`);
-  console.log('');
+  console.log(line);
+  console.log(chalk.cyan(`Tip: Use ${chalk.yellow.bold('/provider')} or ${chalk.yellow.bold('/config')} in chat to switch anytime!\n`));
 }
 
 /**
- * Token limits and rate limits for every supported model family.
+ * Show detailed token limits, context windows, and rate limits for ALL supported models across all providers.
  */
 export function showTokenLimitsGuide(): void {
-  const target = measure(92);
-  section('limits', 'context windows, rate limits and daily quotas');
+  const line = chalk.dim('─'.repeat(88));
+  console.log('\n' + chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE (ALL MODELS) '));
+  console.log(chalk.gray('Exact context window tokens, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI:\n'));
 
-  group('google gemini · free tier');
-  for (const line of renderTable(
-    ['model', 'context', 'req/min', 'tokens/min', 'daily'],
-    [
-      ['gemini-3.5-flash-lite', '1,048,576', '15', '1,000,000', '1,500'],
-      ['gemini-3.5-flash', '1,048,576', '15', '1,000,000', '1,500'],
-      ['gemini-3.8-flash', '1,048,576', '15', '1,000,000', '1,500'],
-      ['gemini-3.1-flash-lite', '1,048,576', '30', '1,000,000', '1,500'],
-      ['gemini-2.0-flash', '1,048,576', '15', '1,000,000', 'auto→3.5'],
-      ['gemini-1.5-pro', '2,097,152', '5', '1,000,000', '50'],
-    ],
-    [22, 11, 8, 12, 10],
-    { align: ['left', 'right', 'right', 'right', 'right'] }
-  )) {
-    console.log(line);
-  }
-  console.log(note('daily reset at 00:00 UTC · gemini 3.5 flash lite is the default agent'));
+  // 1. Google Gemini Suite
+  console.log(chalk.bold.hex('#00A3FF')('1. Google Gemini Suite (Google AI Studio Free Tier)'));
+  console.log(chalk.dim('┌────────────────────────┬────────────────┬──────────────┬──────────────┬──────────────┐'));
+  console.log(chalk.dim('│') + chalk.bold(' Model                  ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Req / Minute ') + chalk.dim('│') + chalk.bold(' Tokens / Min ') + chalk.dim('│') + chalk.bold(' Daily Quota  ') + chalk.dim('│'));
+  console.log(chalk.dim('├────────────────────────┼────────────────┼──────────────┼──────────────┼──────────────┤'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-3.5-flash-lite  ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-3.5-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-3.8-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-3.1-flash-lite  ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-2.0-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' Auto->3.5    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemini-1.5-pro         ') + chalk.dim('│') + chalk.cyan(' 2,097,152 toks ') + chalk.dim('│') + chalk.yellow(' 5 RPM        ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.yellow(' 50 RPD       ') + chalk.dim('│'));
+  console.log(chalk.dim('└────────────────────────┴────────────────┴──────────────┴──────────────┴──────────────┘'));
+  console.log(chalk.gray('Daily resets at 00:00 UTC. Gemini 3.5 Flash Lite is the primary autonomous coding model.\n'));
 
-  group('openrouter · free fleet');
-  for (const line of renderTable(
-    ['model', 'context', 'rate', 'tier'],
-    [
-      ['openrouter/free', '200,000', '20 rpm', 'auto router'],
-      ['particle-ai/particle-1:free', '1,048,576', '20 rpm', '1M free'],
-      ['nvidia/nemotron-3-ultra-550b-a55b:free', '1,000,000', '20 rpm', '1M free'],
-      ['google/gemma-4-31b-it:free', '262,144', '20 rpm', '256K free'],
-      ['google/gemma-4-26b-a4b-it:free', '262,144', '20 rpm', 'MoE free'],
-      ['nvidia/nemotron-3.5-lightning:free', '1,000,000', '20 rpm', 'fast 1M'],
-      ['nvidia/nemotron-3.5-super-vl:free', '1,000,000', '20 rpm', 'vision 1M'],
-      ['nvidia/nemotron-3-nano-omni-30b-a3b:free', '256,000', '20 rpm', 'reasoning'],
-      ['baidu/ernie-5.5-flash-preview:free', '1,024,000', '20 rpm', '1M free'],
-      ['inclusionai/ling-3.2-flash:free', '1,048,576', '20 rpm', '1M free'],
-      ['meta-llama/llama-3.3-70b-instruct:free', '131,072', '20 rpm', '128K free'],
-      ['qwen/qwen-2.5-coder-32b-instruct:free', '32,768', '20 rpm', 'code 32K'],
-      ['mistralai/mistral-small-24b-instruct-2501:free', '32,768', '20 rpm', 'small 32K'],
-      ['deepseek/deepseek-r1:free', '163,840', '20 rpm', 'R1 free'],
-      ['deepseek/deepseek-chat:free', '64,000', '20 rpm', 'chat free'],
-      ['mistralai/devstral-2512:free', '131,072', '20 rpm', '128K free'],
-      ['liquid/lfm-3-1.7b:free', '32,768', '20 rpm', 'edge free'],
-      ['recursive/flint-v1.0:free', '131,072', '20 rpm', '128K free'],
-    ],
-    [44, 11, 8, 12],
-    { align: ['left', 'right', 'right', 'left'] }
-  )) {
-    console.log(line);
-  }
-  console.log(note('free routes · no credit card · limits reset daily'));
+  // 2. OpenRouter 100% Free Suite
+  console.log(chalk.bold.hex('#00A3FF')('2. 100% Free OpenRouter Models (Zero-Plan Coding Fleet)'));
+  console.log(chalk.dim('┌────────────────────────────────────────────────┬────────────────┬──────────────┬──────────────┐'));
+  console.log(chalk.dim('│') + chalk.bold(' Model                                          ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Rate Limit   ') + chalk.dim('│') + chalk.bold(' Free Tier    ') + chalk.dim('│'));
+  console.log(chalk.dim('├────────────────────────────────────────────────┼────────────────┼──────────────┼──────────────┤'));
+  console.log(chalk.dim('│') + chalk.green(' openrouter/free                                ') + chalk.dim('│') + chalk.white(' 200,000 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 100% Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' particle-ai/particle-1:free                    ') + chalk.dim('│') + chalk.cyan(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3-ultra-550b:free              ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' google/gemma-4-31b-it:free                     ') + chalk.dim('│') + chalk.white(' 262,144 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 256K Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' google/gemma-4-26b-a4b-it:free                 ') + chalk.dim('│') + chalk.white(' 262,144 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' MoE Free     ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3.5-lightning:free             ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Fast 1M Free ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3.5-super-vl:free              ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Vision 1M    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3-nano-omni-30b-a3b:free       ') + chalk.dim('│') + chalk.white(' 256,000 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Reasoning    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' baidu/ernie-5.5-flash-preview:free             ') + chalk.dim('│') + chalk.cyan(' 1,024,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' inclusionai/ling-3.2-flash:free                ') + chalk.dim('│') + chalk.cyan(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' meta-llama/llama-3.3-70b-instruct:free         ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' qwen/qwen-2.5-coder-32b-instruct:free         ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Code 32K     ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' mistralai/mistral-small-24b-instruct-2501:free ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Small 32K    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' deepseek/deepseek-r1:free                      ') + chalk.dim('│') + chalk.white(' 163,840 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' R1 Free      ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' deepseek/deepseek-chat:free                    ') + chalk.dim('│') + chalk.white(' 64,000 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Chat Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' mistralai/devstral-2512:free                   ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' liquid/lfm-3-1.7b:free                         ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Edge Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' recursive/flint-v1.0:free                      ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
+  console.log(chalk.dim('└────────────────────────────────────────────────┴────────────────┴──────────────┴──────────────┘'));
+  console.log(chalk.gray('100% Free on OpenRouter with zero credit card required. Free tier rate limits reset daily.\n'));
 
-  group('deepseek platform');
-  for (const line of renderTable(
-    ['model', 'context', 'note'],
-    [
-      ['deepseek-chat', '128,000', 'V3/V2.5 coding'],
-      ['deepseek-reasoner', '128,000', 'R1 chain-of-thought'],
-      ['deepseek-coder', '128,000', 'specialised coding'],
-    ],
-    [22, 11, 28],
-    { align: ['left', 'right', 'left'] }
-  )) {
-    console.log(line);
-  }
-  console.log(note('rolling rpm · 5,000,000 free starter tokens'));
+  // 3. DeepSeek Platform Frontier Models
+  console.log(chalk.bold.hex('#00A3FF')('3. DeepSeek Platform Models (platform.deepseek.com)'));
+  console.log(`   • ${chalk.white('deepseek-chat')} (V3/V2.5)  : ${chalk.cyan('128,000 tokens')} context | Rolling RPM | ${chalk.green('5,000,000 Free Starter Tokens')}`);
+  console.log(`   • ${chalk.white('deepseek-reasoner')} (R1)   : ${chalk.cyan('128,000 tokens')} context | Deep CoT reasoning | ${chalk.green('5,000,000 Free Starter Tokens')}`);
+  console.log(`   • ${chalk.white('deepseek-coder')}           : ${chalk.cyan('128,000 tokens')} context | Specialized coding engine | ${chalk.green('5,000,000 Free Starter Tokens')}\n`);
 
-  group('groq cloud · free tier');
-  for (const line of renderTable(
-    ['model', 'context', 'req/min', 'tokens/min', 'daily'],
-    [
-      ['llama-3.3-70b-versatile', '128,000', '30', '6,000', '14,400'],
-      ['qwen-2.5-coder-32b', '128,000', '30', '6,000', '14,400'],
-      ['llama-3.1-8b-instant', '128,000', '30', '20,000', '14,400'],
-      ['mixtral-8x7b-32768', '32,768', '30', '5,000', '14,400'],
-      ['gemma2-9b-it', '8,192', '30', '15,000', '14,400'],
-    ],
-    [24, 11, 8, 12, 10],
-    { align: ['left', 'right', 'right', 'right', 'right'] }
-  )) {
-    console.log(line);
-  }
+  // 4. Groq Cloud Ultra-Fast Free Suite
+  console.log(chalk.bold.hex('#00A3FF')('4. Groq Cloud Free Tier (console.groq.com)'));
+  console.log(chalk.dim('┌──────────────────────────────┬────────────────┬──────────────┬──────────────┬──────────────┐'));
+  console.log(chalk.dim('│') + chalk.bold(' Model                        ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Req / Minute ') + chalk.dim('│') + chalk.bold(' Tokens / Min ') + chalk.dim('│') + chalk.bold(' Daily Quota  ') + chalk.dim('│'));
+  console.log(chalk.dim('├──────────────────────────────┼────────────────┼──────────────┼──────────────┼──────────────┤'));
+  console.log(chalk.dim('│') + chalk.green(' llama-3.3-70b-versatile      ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 6,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' qwen-2.5-coder-32b           ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 6,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' llama-3.1-8b-instant         ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 20,000 TPM   ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' mixtral-8x7b-32768           ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 5,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
+  console.log(chalk.dim('│') + chalk.green(' gemma2-9b-it                 ') + chalk.dim('│') + chalk.white(' 8,192 toks     ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 15,000 TPM   ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
+  console.log(chalk.dim('└──────────────────────────────┴────────────────┴──────────────┴──────────────┴──────────────┘'));
+  console.log(chalk.gray('Groq delivers 500+ tokens/second inference with a generous 14,400 requests/day free quota!\n'));
 
-  group('frontier · byok');
-  for (const line of renderTable(
-    ['model', 'context', 'note'],
-    [
-      ['anthropic/claude-3.5-sonnet', '200,000', 'top coding benchmark'],
-      ['openai/gpt-4o', '128,000', 'flagship multimodal'],
-      ['openai/o3-mini', '200,000', 'STEM reasoning'],
-      ['mistralai/codestral-2501', '256,000', '256K software engineering'],
-      ['google/gemini-2.5-pro', '2,097,152', '2M long context'],
-    ],
-    [30, 12, 28],
-    { align: ['left', 'right', 'left'] }
-  )) {
-    console.log(line);
-  }
+  // 5. Frontier Flagship Coding Agents (BYOK)
+  console.log(chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / BYOK)'));
+  console.log(`   • ${chalk.white('anthropic/claude-3.5-sonnet')} : ${chalk.cyan('200,000 tokens')} context | Top-ranked coding benchmark model`);
+  console.log(`   • ${chalk.white('openai/gpt-4o')}               : ${chalk.cyan('128,000 tokens')} context | Flagship multimodal developer agent`);
+  console.log(`   • ${chalk.white('openai/o3-mini')}             : ${chalk.cyan('200,000 tokens')} context | Deep STEM & competitive reasoning`);
+  console.log(`   • ${chalk.white('mistralai/codestral-2501')}   : ${chalk.cyan('256,000 tokens')} context | Dedicated 256K software engineering model`);
+  console.log(`   • ${chalk.white('google/gemini-2.5-pro')}       : ${chalk.cyan('2,097,152 tokens')} context | Massive 2 Million token long-context frontier\n`);
 
-  group('local ollama · no limits');
-  console.log(`${'  '}${c.muted('deepseek-r1 · qwen2.5-coder')} ${c.dim('→ unlimited tokens, zero rate limits, fully offline')}`);
+  // 6. Local Offline Models (Ollama)
+  console.log(chalk.bold.hex('#00A3FF')('6. Local Offline Models (Ollama - localhost:11434)'));
+  console.log(`   • ${chalk.white('deepseek-r1')} & ${chalk.white('qwen2.5-coder')} : ${chalk.green.bold('100% UNLIMITED TOKENS, ZERO RATE LIMITS')}`);
+  console.log(`     Runs 100% private and offline on your local CPU/GPU with no internet required!\n`);
 
-  console.log('');
-  console.log(`${'  '}${rule(target)}`);
+  console.log(line);
   console.log(
-    `${'  '}${c.dim('switch model')} ${c.brand('/agent')} ${c.faint(g.dot)} ${c.dim('countdown')} ${c.brand('/renewal')}`
+    chalk.cyan(
+      `Switch Model Anytime: Run ${chalk.yellow.bold('/agent')} or ${chalk.yellow.bold('/model [name]')} | Check Token Renewal Countdown: ${chalk.yellow.bold('/renewal')}\n`
+    )
   );
-  console.log('');
 }
 
 /**
- * Git status.
+ * Render visual Git status summary box (/git)
  */
 export function renderGitStatus(): void {
-  section('git');
+  const border = chalk.hex('#00A3FF')('─'.repeat(70));
+  console.log('\n' + border);
+  console.log(chalk.bgHex('#003087').white.bold(' GIT REPOSITORY STATUS '));
+  console.log(chalk.dim('─'.repeat(70)));
+
   try {
     let branch = '';
     try {
@@ -764,47 +599,51 @@ export function renderGitStatus(): void {
       }).trim();
     } catch {}
 
-    console.log(kv('branch', c.brandSoft(branch || 'detached')));
-    const statusLines = status.split(/\r?\n/).filter(Boolean);
-    if (statusLines.length === 0) {
-      console.log(kv('tree', c.muted('clean')));
+    console.log(`  ${chalk.gray('Current Branch:')}  ${chalk.cyan.bold(branch || 'Detached / Unknown')}`);
+
+    if (status.length === 0) {
+      console.log(`  ${chalk.gray('Working Tree:')}   ${chalk.green('Working directory is clean')}`);
     } else {
-      console.log(kv('tree', c.warn(`${statusLines.length} changed`)));
+      const statusLines = status.split(/\r?\n/).filter(Boolean);
+      console.log(`  ${chalk.gray('Modified Files:')} ${chalk.yellow(statusLines.length)} file(s):`);
       for (const line of statusLines.slice(0, 10)) {
         const match = line.match(/^(.{2})\s+(.*)$/);
         const flag = match ? match[1].trim() : '?';
         const file = match ? match[2].trim() : line.trim();
-        const tone = flag === 'M' ? c.warn : flag === '??' ? c.brand : c.brandSoft;
-        console.log(`${'  '}  ${tone(fit(flag || '?', 3))} ${c.muted(file)}`);
+        const coloredFlag = flag === 'M' ? chalk.yellow('M') : flag === '??' ? chalk.green('?') : chalk.cyan(flag);
+        console.log(`    ${coloredFlag} ${file}`);
       }
       if (statusLines.length > 10) {
-        console.log(`${'  '}  ${c.faint(`${g.ellipsis} ${statusLines.length - 10} more`)}`);
+        console.log(`    ${chalk.dim(`... and ${statusLines.length - 10} more`)}`);
       }
     }
 
     if (log.length > 0) {
-      group('recent');
+      console.log(`\n  ${chalk.gray('Recent Commits:')}`);
       for (const commit of log.split('\n')) {
         const [hash, ...rest] = commit.split(' ');
-        console.log(`${'  '}  ${c.faint(hash)} ${c.dim(rest.join(' '))}`);
+        console.log(`    ${chalk.yellow(hash)} ${chalk.dim(rest.join(' '))}`);
       }
     }
   } catch {
-    console.log(kv('error', c.warn('not a git repository, or git is not on PATH')));
+    console.log(`  ${chalk.yellow('Not a git repository or git is not installed in PATH.')}`);
   }
-  console.log('');
+  console.log(border + '\n');
 }
 
 /**
- * Workspace tree.
+ * Render visual Unicode directory tree (/tree)
  */
 export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
   const resolvedRoot = path.resolve(dirPath);
-  section('workspace', shortPath(resolvedRoot, measure(80) - 12));
+  const border = chalk.hex('#00A3FF')('─'.repeat(70));
+  console.log('\n' + border);
+  console.log(chalk.bgHex('#1A237E').white.bold(` WORKSPACE TREE: ${resolvedRoot} `));
+  console.log(chalk.dim('─'.repeat(70)));
 
   if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) {
-    console.log(`${'  '}${c.danger(g.cross)} ${c.muted(`directory not found: ${dirPath}`)}`);
-    console.log('');
+    console.log(chalk.red(`  Directory not found: ${dirPath}`));
+    console.log(border + '\n');
     return;
   }
 
@@ -828,66 +667,86 @@ export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
     for (let i = 0; i < filtered.length; i++) {
       const entry = filtered[i];
       const isLast = i === filtered.length - 1;
-      const pointer = isLast ? '└─ ' : '├─ ';
-      const nextPrefix = prefix + (isLast ? '   ' : '│  ');
+      const pointer = isLast ? '└── ' : '├── ';
+      const nextPrefix = prefix + (isLast ? '    ' : '│   ');
 
       if (entry.isDirectory()) {
-        console.log(`${'  '}${c.faint(prefix + pointer)}${c.brand(entry.name)}${c.faint('/')}`);
+        console.log(prefix + pointer + chalk.cyan.bold(entry.name) + chalk.dim('/'));
         printTree(path.join(currentDir, entry.name), nextPrefix, depth + 1);
       } else {
-        console.log(`${'  '}${c.faint(prefix + pointer)}${c.muted(entry.name)}`);
+        console.log(prefix + pointer + chalk.white(entry.name));
       }
     }
   }
 
   printTree(resolvedRoot);
-  console.log('');
+  console.log(border + '\n');
 }
 
 /**
- * About / credits.
+ * Display developer, project, and GitHub information (IUB CLI about / /about).
  */
 export function showAbout(): void {
-  const target = measure(74);
-  console.log('');
-  console.log(`${'  '}${c.brand(`${g.chevron}${g.markBuild}`)}  ${c.ink.bold('iub cli')}  ${c.faint(`v${getAppVersion()}`)}`);
-  console.log(`${'      '}${c.dim('autonomous terminal coding agent')}`);
-  console.log('');
+  const brand = chalk.hex('#00A3FF').bold;
+  const accentGold = chalk.hex('#FFC72C').bold;
+  const dim = chalk.gray;
 
-  console.log(kv('author', c.ink('IMZ')));
-  console.log(kv('github', c.brandSoft.underline('github.com/Ifaz2611')));
-  console.log(kv('repo', c.brandSoft.underline('github.com/Ifaz2611/iubcli')));
-  console.log(kv('site', c.brandSoft.underline('iubcli.vercel.app')));
-  console.log(kv('license', c.muted('MIT')));
+  console.log('\n' + chalk.bgHex('#003087').white.bold(' ABOUT IUB CLI ') + '\n');
 
-  group('what it does');
-  const capabilities: Array<[string, string]> = [
-    ['autonomous coding', 'inspects, creates, edits files and runs shell commands'],
-    ['dual modes', 'build writes · plan stays read-only and proposes'],
-    ['workspace mesh', 'peer-to-peer RPC between terminals on one machine'],
-    ['instant abort', 'escape halts generation and child processes'],
-    ['resilient models', 'auto-cascade across free providers when quotas run out'],
-    ['bring your own key', 'gemini, openrouter, deepseek, groq, cerebras, ollama'],
-  ];
-  const capWidth = Math.max(...capabilities.map(([name]) => width(name))) + 2;
-  for (const [name, desc] of capabilities) {
-    console.log(`${'  '}${c.ink(fit(name, capWidth))}${c.dim(desc)}`);
-  }
+  console.log(
+    brand('  ██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗\n') +
+      brand('  ██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║\n') +
+      brand('  ██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║\n') +
+      accentGold('  ██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║\n') +
+      accentGold('  ██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║\n') +
+      dim('  ╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝')
+  );
 
-  console.log('');
-  console.log(`${'  '}${rule(target)}`);
-  console.log(`${'  '}${c.dim('built in the open · issues and pull requests welcome')}`);
-  console.log('');
+  console.log('\n' + chalk.dim('─'.repeat(74)));
+  console.log(`  ${chalk.bold.white('Project:')}              ${brand(`IUB CLI v${getAppVersion()}`)}`);
+  console.log(`  ${chalk.bold.white('Description:')}          Next-Gen Autonomous AI Terminal Coding Agent`);
+  console.log(`  ${chalk.bold.white('Architecture:')}         Dual-Engine (BUILD & PLAN Modes) with Workspace Mesh RPC`);
+  console.log(chalk.dim('─'.repeat(74)));
+
+  console.log(`\n  ${chalk.bold.hex('#00A3FF')('CREATOR & LEAD DEVELOPER:')}`);
+  console.log(`  ${chalk.bold.white('Developer Name:')}       ${chalk.bold.hex('#00A3FF')('IMZ')}`);
+  console.log(
+    `  ${chalk.bold.white('GitHub Account:')}       ${chalk.bold.underline.cyan('https://github.com/Ifaz2611')} ${chalk.dim('(@Ifaz2611)')}`
+  );
+  console.log(
+    `  ${chalk.bold.white('GitHub Repository:')}    ${chalk.bold.underline.cyan('https://github.com/Ifaz2611/iubcli')}`
+  );
+  console.log(
+    `  ${chalk.bold.white('Production URL:')}       ${chalk.bold.underline.cyan('https://iubcli.vercel.app')}`
+  );
+
+  console.log('\n' + chalk.dim('─'.repeat(74)));
+  console.log(`  ${chalk.bold.yellow('Core Capabilities:')}`);
+  console.log(`  • ${chalk.green('Autonomous Coding:')} Inspects, creates, surgically edits files, and runs shell commands.`);
+  console.log(`  • ${chalk.green('Workspace Mesh:')}    Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.`);
+  console.log(`  • ${chalk.green('Instant Abort:')}     Real-time Escape key listener halts generation and subprocesses instantly.`);
+  console.log(`  • ${chalk.green('83+ Models:')}         Google Gemini, DeepSeek, Groq, OpenRouter, and Flagship BYOK.`);
+  console.log(chalk.dim('─'.repeat(74)) + '\n');
 }
 
 /**
- * Quota renewal countdown and reset schedule.
+ * Render comprehensive Global Quota Exhaustion & Token Renewal Countdown Report.
+ * Displays when all free agent models in the CLI have exhausted their quotas.
  */
 export function renderAllTokensExhaustedReport(): void {
   const now = new Date();
 
+  // Daily reset happens at 00:00:00 UTC
   const nextReset = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0)
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0
+    )
   );
 
   const diffMs = nextReset.getTime() - now.getTime();
@@ -895,41 +754,58 @@ export function renderAllTokensExhaustedReport(): void {
   const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
   const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
 
-  const localReset = nextReset.toLocaleTimeString([], {
+  const localResetStr = nextReset.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     timeZoneName: 'short',
   });
+  const utcResetStr = '00:00:00 UTC';
 
-  section('token renewal', 'free quotas reset on a daily clock');
-  console.log(kv('next reset', `${c.ink(`${hours}h ${minutes}m ${seconds}s`)} ${c.dim('from now')}`, 12));
-  console.log(kv('utc', c.muted('00:00:00 UTC'), 12));
-  console.log(kv('local', c.muted(localReset), 12));
+  const border = chalk.hex('#FF3366')('═'.repeat(76));
 
-  group('reset schedule');
-  for (const line of renderTable(
-    ['provider', 'resets', 'grant'],
-    [
-      ['google gemini', '00:00 UTC', '1,500 requests/day · 1M TPM'],
-      ['openrouter', '00:00 UTC', 'daily free route limits'],
-      ['groq cloud', '00:00 UTC', '14,400 requests/day'],
-      ['deepseek', 'rolling + 00:00 UTC', 'rpm per minute · daily grant'],
-    ],
-    [18, 20, 34],
-    { indent: 2 }
-  )) {
-    console.log(line);
-  }
+  console.log('\n' + border);
+  console.log(' ' + chalk.bgHex('#D32F2F').white.bold(' ALL FREE MODEL TOKENS EXHAUSTED ACROSS ALL AGENTS '));
+  console.log(chalk.yellow.bold('\n  IUB CLI has exhaustively cycled through all available free models in the CLI.'));
+  console.log(chalk.gray('  All free daily rate limits and per-minute quotas have been temporarily reached.'));
+  console.log(chalk.dim('─'.repeat(76)));
 
-  group('if you are out of quota now');
-  for (const line of [
-    `${c.brand('/local')} ${c.dim('for ollama · unlimited, offline, private')}`,
-    `${c.brand('/config')} ${c.dim('add a byok key with its own quota')}`,
-    `${c.brand('/explore')} ${c.dim('scan every free model for live tokens')}`,
-    `${c.brand('/renewal')} ${c.dim('check this countdown again')}`,
-  ]) {
-    console.log(`${'  '}${line}`);
-  }
-  console.log('');
+  console.log(chalk.bold.hex('#00A3FF')('\n  NEXT GLOBAL TOKEN QUOTA RENEWAL IN:'));
+  console.log(
+    `     ${chalk.bgHex('#1A237E').white.bold(
+      `  ${hours} Hours, ${minutes} Minutes, ${seconds} Seconds  `
+    )}`
+  );
+  console.log(`     ${chalk.dim('•')} Reset Time (UTC):   ${chalk.cyan.bold(utcResetStr)}`);
+  console.log(
+    `     ${chalk.dim('•')} Reset Time (Local): ${chalk.green.bold(localResetStr)} (Your local timezone)`
+  );
+
+  console.log(chalk.bold.yellow('\n  Quota Renewal Schedule by Provider:'));
+  console.log(
+    `  1. ${chalk.bold.white('Google Gemini Free Tier')}  : Resets ${chalk.green('1,500 Requests/day')} & ${chalk.cyan('1M TPM')} daily at 00:00 UTC`
+  );
+  console.log(
+    `  2. ${chalk.bold.white('OpenRouter Free Tier')}     : Resets daily free model rate limits at 00:00 UTC`
+  );
+  console.log(
+    `  3. ${chalk.bold.white('Groq Cloud Free Tier')}      : Resets ${chalk.green('14,400 Requests/day')} daily at 00:00 UTC (15 RPM rolling)`
+  );
+  console.log(
+    `  4. ${chalk.bold.white('DeepSeek Platform')}        : Rolling RPM resets every minute; daily grants refresh at 00:00 UTC`
+  );
+  console.log(chalk.dim('─'.repeat(76)));
+
+  console.log(chalk.bold.cyan('\n  WHAT YOU CAN DO RIGHT NOW (NO WAITING REQUIRED):'));
+  console.log(`  1. ${chalk.green.bold('Run Local Offline Models (UNLIMITED TOKENS, ZERO LIMITS):')}`);
+  console.log(`     Use Ollama for 100% free offline coding on your local CPU/GPU.`);
+  console.log(
+    `     Run: ${chalk.white('ollama run deepseek-r1')} or ${chalk.white('ollama run qwen2.5-coder')}`
+  );
+  console.log(`     Then type ${chalk.yellow('/local')} inside IUB CLI to switch instantly!`);
+  console.log(`  2. ${chalk.green.bold('Add a BYOK API Key (OpenAI, Anthropic, DeepSeek, Groq):')}`);
+  console.log(`     Run ${chalk.yellow('/config')} or ${chalk.yellow('/provider')} to insert a key with custom quotas.`);
+  console.log(`  3. ${chalk.green.bold('Wait for Renewal:')}`);
+  console.log(`     Tokens will automatically be restored in ${hours}h ${minutes}m.\n`);
+  console.log(border + '\n');
 }

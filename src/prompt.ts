@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import chalk from 'chalk';
 import Conf from 'conf';
 import stringWidth from 'string-width';
 import { getActiveMeshNode } from './tools.js';
 import { isImageFile, loadImagePayload, type ImagePayload } from './image.js';
-import { accent, c, clip, fit, g, mark, rule, type Mode } from './theme.js';
 
 export interface OpenCodePromptOptions {
   mode: 'build' | 'plan';
@@ -13,7 +13,7 @@ export interface OpenCodePromptOptions {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Prompt width: comfortable measure, capped at 84 columns
+// Box width: clean compact length (max 84 cols) for comfortable terminal reading
 // ─────────────────────────────────────────────────────────────────────────────
 function getSafeBoxWidth(cols?: number): number {
   const termCols = cols || process.stdout.columns || 80;
@@ -39,46 +39,98 @@ function getDockedRows(rows: number): {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 100% Mathematically Exact Prompt Row Renderers (using string-width)
-//
-// The prompt is not a box. It is the icon decomposed:
-//   row 1  ▰ build · model        (state glyph + ledger)
-//   row 2  ❯ your input           (chevron + text)
-//   row 3    hint                 (quiet help)
-//   row 4    (blank breathing room)
-// Only the chevron carries colour; the rest is ink and dim text.
+// 100% Mathematically Exact Border Renderers (using string-width)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function renderTopBorder(
   width: number,
   isBuild: boolean,
   model: string,
-  _borderColor: (s: string) => string,
-  provider?: string
+  borderColor: (s: string) => string
 ): string {
-  const mode: Mode = isBuild ? 'build' : 'plan';
-  const tone = accent(mode);
+  const modeText = isBuild ? ' BUILD ' : ' PLAN ';
+  const modeBadge = isBuild
+    ? chalk.bgHex('#00C853').black.bold(modeText)
+    : chalk.bgHex('#FFB300').black.bold(modeText);
+  const modeWidth = stringWidth(modeText);
 
-  let modelDisplay = model;
-  if (stringWidth(modelDisplay) > width - 18) {
-    while (stringWidth(modelDisplay) > Math.max(8, width - 18) && modelDisplay.length > 1) {
-      modelDisplay = modelDisplay.slice(0, -1);
-    }
-    modelDisplay = `${modelDisplay}${g.ellipsis}`;
+  let rightText = ' (Tab: model • Esc: clear) ';
+  if (width < 86) rightText = ' (Tab: model) ';
+  if (width < 66) rightText = '';
+
+  let rightWidth = stringWidth(rightText);
+
+  let availForModel = width - (4 + modeWidth + 4 + 1 + rightWidth + 3 + 1);
+  if (availForModel < 8) {
+    rightText = '';
+    rightWidth = 0;
+    availForModel = width - (4 + modeWidth + 4 + 1 + rightWidth + 3 + 1);
   }
 
-  const left = `${'  '}${tone(mark(mode))} ${tone(mode)} ${c.faint(g.dot)} ${c.ink(modelDisplay)}${
-    provider && width >= 60 ? ` ${c.faint(g.dot)} ${c.dim(provider)}` : ''
-  }`;
-  return fit(left, width);
+  let modelDisplay = model;
+  if (modelDisplay.includes('/')) {
+    modelDisplay = modelDisplay.split('/').pop() || modelDisplay;
+  }
+  let modelText = ` ${modelDisplay} `;
+  while (stringWidth(modelText) > availForModel && modelDisplay.length > 1) {
+    modelDisplay = modelDisplay.slice(0, -1);
+    modelText = ` ${modelDisplay}… `;
+  }
+
+  const modelBadge = chalk.bgHex('#1A237E').white.bold(modelText);
+  const modelWidth = stringWidth(modelText);
+
+  const leftPrefix =
+    borderColor('╭── ') + modeBadge + borderColor(' ── ') + modelBadge + borderColor(' ');
+  const leftWidth = 4 + modeWidth + 4 + modelWidth + 1;
+  const rightSuffix = (rightText ? chalk.dim(rightText) : '') + borderColor('──╮');
+  const rightTotalWidth = rightWidth + 3;
+
+  const dashesCount = Math.max(1, width - leftWidth - rightTotalWidth);
+  return leftPrefix + borderColor('─'.repeat(dashesCount)) + rightSuffix;
 }
 
 export function renderBottomBorder(
   width: number,
-  _borderColor: (s: string) => string,
-  _customHint?: string
+  borderColor: (s: string) => string,
+  customHint?: string
 ): string {
-  return ' '.repeat(Math.max(0, width));
+  let hintText =
+    customHint || ' Enter: send • Tab: switch model • Shift+Enter: newline • /help ';
+
+  if (!customHint) {
+    if (width < 90) hintText = ' Enter: send • Tab: model • Shift+Enter: newline • /help ';
+    if (width < 76) hintText = ' Enter: send • Tab: model • /help ';
+    if (width < 60) hintText = ' Enter: send • Tab: model ';
+    if (width < 46) hintText = ' Enter: send ';
+  }
+
+  const prefixWidth = 4;
+  const suffixWidth = 3;
+  const minDashes = 1;
+  const maxHintWidth = width - prefixWidth - suffixWidth - minDashes;
+
+  while (stringWidth(hintText) > maxHintWidth && hintText.length > 0) {
+    if (hintText.includes('•')) {
+      hintText = hintText.slice(0, hintText.lastIndexOf('•')).trim() + ' ';
+    } else {
+      hintText = ' Enter ';
+      if (stringWidth(hintText) > maxHintWidth) {
+        hintText = '';
+      }
+      break;
+    }
+  }
+
+  const hintWidth = stringWidth(hintText);
+  const dashesCount = Math.max(1, width - prefixWidth - hintWidth - suffixWidth);
+
+  return (
+    borderColor('╰── ') +
+    (hintText ? chalk.gray(hintText) : '') +
+    borderColor('─'.repeat(dashesCount)) +
+    borderColor('──╯')
+  );
 }
 
 export function renderContentLine(
@@ -86,18 +138,24 @@ export function renderContentLine(
   lineText: string,
   isFirst: boolean,
   isBuild: boolean,
-  _borderColor: (s: string) => string,
+  borderColor: (s: string) => string,
   cursorCol?: number
 ): string {
-  const tone = accent(isBuild ? 'build' : 'plan');
-  const promptArrow = isFirst ? `${tone(g.chevron)} ` : `${c.faint(g.rail)} `;
-  const prefix = `${'  '}${promptArrow}`;
-  const prefixWidth = 4;
-  const textCapacity = Math.max(1, width - prefixWidth);
+  const promptArrow = isFirst
+    ? isBuild
+      ? chalk.hex('#00A3FF').bold('❯ ')
+      : chalk.hex('#FFB300').bold('❯ ')
+    : chalk.dim('· ');
+  const prefix = borderColor('│ ') + promptArrow;
+  const prefixWidth = 4; // '│ ' (2) + '❯ ' (2)
+  const suffix = borderColor(' │');
+  const suffixWidth = 2; // ' │' (2)
 
+  const textCapacity = Math.max(1, width - prefixWidth - suffixWidth);
   let visibleText = lineText;
   if (stringWidth(visibleText) > textCapacity) {
     if (cursorCol !== undefined && cursorCol < lineText.length) {
+      // Keep cursor within the visible slice window
       let start = 0;
       while (start < cursorCol && stringWidth(lineText.slice(start, cursorCol)) > textCapacity - 2) {
         start++;
@@ -115,33 +173,45 @@ export function renderContentLine(
   }
 
   const textWidth = stringWidth(visibleText);
-  const paddingSpaces = Math.max(0, width - prefixWidth - textWidth);
-  return prefix + c.ink(visibleText) + ' '.repeat(paddingSpaces);
+  const paddingSpaces = Math.max(0, width - prefixWidth - suffixWidth - textWidth);
+
+  return prefix + chalk.white(visibleText) + ' '.repeat(paddingSpaces) + suffix;
 }
 
 export function renderHintLine(
   width: number,
   hintText: string,
-  _borderColor: (s: string) => string
+  borderColor: (s: string) => string
 ): string {
-  const prefix = '    ';
-  const maxHintWidth = Math.max(1, width - prefix.length);
-  const visibleHint = clip(hintText, maxHintWidth);
-  const paddingSpaces = Math.max(0, width - prefix.length - stringWidth(visibleHint));
-  return prefix + c.faint(visibleHint) + ' '.repeat(paddingSpaces);
+  const prefixWidth = 2; // '│ ' (2)
+  const suffix = borderColor(' │');
+  const suffixWidth = 2; // ' │' (2)
+
+  const maxHintWidth = Math.max(1, width - prefixWidth - suffixWidth);
+  let visibleHint = hintText;
+  while (stringWidth(visibleHint) > maxHintWidth && visibleHint.length > 0) {
+    visibleHint = visibleHint.slice(0, -1);
+  }
+
+  const hintWidth = stringWidth(visibleHint);
+  const paddingSpaces = Math.max(0, width - prefixWidth - suffixWidth - hintWidth);
+
+  return borderColor('│ ') + chalk.dim(visibleHint) + ' '.repeat(paddingSpaces) + suffix;
 }
 
 function renderStatusLine(
   width: number,
   statusText: string,
-  _borderColor: (s: string) => string
+  borderColor: (s: string) => string
 ): string {
-  const textCapacity = Math.max(1, width - 4);
+  const prefix = borderColor('│ ');
+  const textCapacity = Math.max(1, width - 6);
   let visibleText = statusText;
   while (stringWidth(visibleText) > textCapacity && visibleText.length > 0) {
     visibleText = visibleText.slice(1);
   }
-  return `${'  '}${c.warn(visibleText)}`;
+
+  return prefix + chalk.yellow(visibleText);
 }
 
 export function restoreTerminalViewport(): void {
@@ -167,15 +237,15 @@ export function updateFixedBottomStatus(
   if (!_dockedActive || !_dockedPromptActive || !process.stdout.rows || process.stdout.rows < 16) return;
   const H = process.stdout.rows;
   const boxWidth = getSafeBoxWidth();
-  const mode = (options?.mode || _dockedMode) as Mode;
-  const borderColor = accent(mode);
+  const isBuildMode = (options?.mode || _dockedMode) === 'build';
+  const borderColor = isBuildMode ? chalk.hex('#00A3FF') : chalk.hex('#FFB300');
   const { contentRow } = getDockedRows(H);
   const statusLine = renderStatusLine(boxWidth, statusText, borderColor);
   process.stdout.write(`\x1b[s\x1b[${contentRow};1H\x1b[2K${statusLine}\x1b[u`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// STICKY HEADER (disabled by default; kept for hosts that pin a top rail)
+// STICKY HEADER SYSTEM (With Colorful IUB Blue/Gold ASCII Art)
 // ─────────────────────────────────────────────────────────────────────────────
 
 let _dockedActive = false;
@@ -197,37 +267,103 @@ function renderStickyHeaderLines(
   mode: 'build' | 'plan',
   compact: boolean = false
 ): string[] {
-  const tone = accent(mode);
-  const lines: string[] = [];
-  const mesh = getActiveMeshNode();
+  const brand = chalk.hex('#00A3FF').bold;
+  const accentGold = chalk.hex('#FFC72C').bold;
+  const dim = chalk.gray;
 
+  const lines: string[] = [];
+
+  // 1. Header Title & Brand
   if (compact) {
+    let cwd = process.cwd();
+    const cwdTag = cwd ? chalk.dim(` ${cwd}`) : '';
     lines.push(
-      `${'  '}${c.brand(`${g.chevron}${g.markBuild}`)} ${c.ink.bold('iub cli')} ${c.faint(g.dot)} ${c.dim(`${mode} ${g.dot} ${model}`)}`
+      brand('  IUB CLI v2.0') +
+        chalk.dim(' • Developer: ') +
+        chalk.bold.hex('#00A3FF')('IMZ') +
+        chalk.dim(' (@Ifaz2611)') +
+        cwdTag
     );
-    return lines;
+  } else if (w >= 76 && h >= 24) {
+    lines.push(brand('  ██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗'));
+    lines.push(brand('  ██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║'));
+    lines.push(brand('  ██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║'));
+    lines.push(accentGold('  ██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║'));
+    lines.push(accentGold('  ██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║'));
+    lines.push(dim('  ╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝'));
+  } else if (w >= 52) {
+    lines.push(brand('  █ █ █ █▄▄ █▀▀ █░░ █ ') + chalk.dim('IUB CLI v2.0'));
+    lines.push(accentGold('  █ █▄█ █▄█ █▄▄ █▄▄ █ ') + chalk.dim('Autonomous Coding Agent'));
+  } else {
+    lines.push(brand('  IUB CLI v2.0 ') + chalk.dim('Next-Gen AI Coding Agent'));
   }
 
-  lines.push('');
-  lines.push(`${'  '}${c.brand(`${g.chevron}${g.markBuild}`)}  ${c.ink.bold('iub cli')}`);
-  lines.push(`${'      '}${c.dim('autonomous terminal coding agent')}`);
-  lines.push('');
+  // 2. Developer Name & Workspace Path (Only if not compact)
+  if (!compact) {
+    const devText = `Developer: IMZ`;
+    let rDevPlain = `  ${devText} (@Ifaz2611)`;
+    let devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ') + chalk.dim(' (@Ifaz2611)');
 
-  let meta = `${'  '}${tone(mark(mode))} ${tone(mode)} ${c.faint(g.dot)} ${c.ink(model)}`;
-  if (w >= 64) meta += ` ${c.faint(g.dot)} ${c.dim(provider)}`;
+    if (stringWidth(rDevPlain) > w) {
+      rDevPlain = `  ${devText}`;
+      devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ');
+    }
+
+    let cwd = process.cwd();
+    const maxCwd = Math.max(0, w - stringWidth(rDevPlain) - 5);
+    if (stringWidth(cwd) > maxCwd && maxCwd > 6) {
+      cwd = '…' + cwd.slice(-(maxCwd - 2));
+    } else if (maxCwd <= 6) {
+      cwd = '';
+    }
+    const cwdTag = cwd ? chalk.dim(` ${cwd}`) : '';
+    const rDevPadding = Math.max(0, w - stringWidth(rDevPlain) - (cwd ? stringWidth(` ${cwd}`) : 0));
+    lines.push(`${devPart}${' '.repeat(rDevPadding)}${cwdTag}`);
+  }
+
+  // 3. Active Provider, Model, and Mode badge
+  const modeBadge = mode === 'build' ? chalk.bold.green('BUILD Mode') : chalk.bold.yellow('PLAN Mode');
+  const mesh = getActiveMeshNode();
+  let meshTextPlain = '';
+  let meshTextFormatted = '';
   if (mesh) {
     const peerCount = mesh.listPeers().filter((p) => p.nodeId !== mesh.nodeId).length;
-    meta += ` ${c.faint(g.dot)} ${c.dim(`mesh ${peerCount} peer${peerCount === 1 ? '' : 's'}`)}`;
+    const peerLabel = peerCount > 0 ? `${peerCount} peer${peerCount > 1 ? 's' : ''}` : 'mesh';
+    meshTextPlain = `  •  Mesh: [${mesh.role.toUpperCase()}] (${peerLabel})`;
+    meshTextFormatted = `  ${chalk.dim('•')}  ${chalk.dim('Mesh:')} ${chalk.bold.hex('#00E5FF')(`[${mesh.role.toUpperCase()}]`)} ${chalk.dim(`(${peerLabel})`)}`;
   }
-  lines.push(fit(meta, w));
-  lines.push(fit(`${'  '}${c.faint('in')} ${c.dim(process.cwd())}`, w));
 
-  if (w >= 66) {
-    lines.push(
-      `${'  '}${c.brand('/help')} ${c.dim('commands')} ${c.faint(g.dot)} ${c.brand('/mode')} ${c.dim('switch')} ${c.faint(g.dot)} ${c.brand('/agent')} ${c.dim('models')}`
-    );
+  let rowModelPlain = `  Provider: ${provider}  •  Model: ${model}  •  Mode: ${mode === 'build' ? 'BUILD Mode' : 'PLAN Mode'}${meshTextPlain}`;
+  let rowModel = `  ${chalk.dim('Provider:')} ${chalk.bold.cyan(provider)}  ${chalk.dim('•')}  ${chalk.dim('Model:')} ${chalk.bold.hex('#00A3FF')(model)}  ${chalk.dim('•')}  ${chalk.dim('Mode:')} ${modeBadge}${meshTextFormatted}`;
+
+  if (stringWidth(rowModelPlain) > w) {
+    rowModel = `  ${chalk.cyan(provider)} ${chalk.dim('•')} ${chalk.hex('#00A3FF')(model)} ${chalk.dim('•')} ${modeBadge}${meshTextFormatted}`;
   }
-  lines.push(`${'  '}${rule(Math.max(1, w - 2))}`);
+  if (stringWidth(`  ${provider} • ${model} • Mode • ${meshTextPlain}`) > w) {
+    rowModel = `  ${chalk.cyan(provider)} ${chalk.dim('•')} ${chalk.hex('#00A3FF')(model)} ${chalk.dim('•')} ${modeBadge}`;
+  }
+  lines.push(rowModel);
+
+  // 4. Commands Bar: /mode, /agent, /peers, /doctor, /stats, /limits, /help, /exit (Only if not compact)
+  if (!compact) {
+    let cmdsPlain = '  Commands: /mode • /agent • /peers • /doctor • /stats • /limits • /help • /exit';
+    let rowCmds = `  ${chalk.dim('Commands:')} ${chalk.cyan('/mode')} ${chalk.dim('•')} ${chalk.cyan('/agent')} ${chalk.dim('•')} ${chalk.cyan('/peers')} ${chalk.dim('•')} ${chalk.cyan('/doctor')} ${chalk.dim('•')} ${chalk.cyan('/stats')} ${chalk.dim('•')} ${chalk.cyan('/limits')} ${chalk.dim('•')} ${chalk.cyan('/help')} ${chalk.dim('•')} ${chalk.cyan('/exit')}`;
+
+    if (stringWidth(cmdsPlain) > w) {
+      cmdsPlain = '  /mode • /agent • /peers • /doctor • /stats • /limits • /help • /exit';
+      rowCmds = `  ${chalk.cyan('/mode')} ${chalk.dim('•')} ${chalk.cyan('/agent')} ${chalk.dim('•')} ${chalk.cyan('/peers')} ${chalk.dim('•')} ${chalk.cyan('/doctor')} ${chalk.dim('•')} ${chalk.cyan('/stats')} ${chalk.dim('•')} ${chalk.cyan('/limits')} ${chalk.dim('•')} ${chalk.cyan('/help')} ${chalk.dim('•')} ${chalk.cyan('/exit')}`;
+    }
+    if (stringWidth(cmdsPlain) > w) {
+      cmdsPlain = '  /mode • /agent • /peers • /limits • /help • /exit';
+      rowCmds = `  ${chalk.cyan('/mode')} ${chalk.dim('•')} ${chalk.cyan('/agent')} ${chalk.dim('•')} ${chalk.cyan('/peers')} ${chalk.dim('•')} ${chalk.cyan('/limits')} ${chalk.dim('•')} ${chalk.cyan('/help')} ${chalk.dim('•')} ${chalk.cyan('/exit')}`;
+    }
+    lines.push(rowCmds);
+  }
+
+  // 5. Divider Line
+  const divider = chalk.hex('#00A3FF').dim('─'.repeat(Math.max(1, w)));
+  lines.push(divider);
+
   return lines;
 }
 
@@ -260,7 +396,7 @@ export function prepareInteractiveArea(
 ): number {
   deactivateFixedDock();
   const cols = process.stdout.columns || 80;
-  console.log(`\n${'  '}${rule(Math.min(cols - 6, 70))}`);
+  console.log('\n' + chalk.dim('─'.repeat(Math.min(cols, 80))));
   return 1;
 }
 
@@ -597,9 +733,8 @@ export async function interactiveSelect<T extends string = string>(
       updateScroll();
       const maxVisible = getMaxVisible();
       const safeWidth = Math.max(16, termCols - 2);
-      const numWidth = String(config.options.length).length;
       const lines: string[] = [];
-      lines.push(truncateWithAnsi(`${'  '}${c.brand(g.markBuild)} ${c.ink.bold(config.message)}`, safeWidth));
+      lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
 
       const visibleSlice = config.options.slice(scrollOffset, scrollOffset + maxVisible);
       const canScrollUp = scrollOffset > 0;
@@ -609,31 +744,48 @@ export async function interactiveSelect<T extends string = string>(
         const opt = visibleSlice[i];
         const actualIdx = scrollOffset + i;
         const isSelected = actualIdx === cursor;
-        const num = String(actualIdx + 1).padStart(numWidth);
+
+        const bullet = isSelected ? chalk.hex('#00A3FF').bold('●') : chalk.gray('○');
+        const numStr = (actualIdx + 1).toString();
+        const numTag = isSelected
+          ? chalk.hex('#00A3FF').bold(`[${numStr}]`)
+          : chalk.dim(`[${numStr}]`);
 
         const lineContent = isSelected
-          ? `${'  '}${c.brand(g.chevron)} ${c.brand(num)}  ${c.ink.bold(opt.label)}`
-          : `${'    '}${c.faint(num)}  ${c.muted(opt.label)}`;
+          ? `  ${bullet} ${numTag} ${chalk.white.bold(opt.label)}`
+          : `  ${bullet} ${numTag} ${opt.label}`;
 
         lines.push(truncateWithAnsi(lineContent, safeWidth));
 
         if (isSelected && opt.hint) {
-          const indent = 6 + numWidth;
-          const hintLines = wrapHintLines(opt.hint, safeWidth - indent - 2);
+          const hintLines = wrapHintLines(opt.hint, safeWidth - 8);
           for (let h = 0; h < hintLines.length && h < 2; h++) {
-            const pfx = ' '.repeat(indent) + (h === 0 ? c.faint(`${g.dot} `) : '  ');
-            lines.push(truncateWithAnsi(`${pfx}${c.dim(hintLines[h])}`, safeWidth));
+            const pfx = h === 0 ? chalk.hex('#00E5FF')('     ↳ ') : '       ';
+            lines.push(truncateWithAnsi(`${pfx}${chalk.dim(hintLines[h])}`, safeWidth));
           }
         }
       }
 
-      const position = canScrollUp || canScrollDown ? ` ${g.dot} ${cursor + 1}/${config.options.length}` : '';
-      lines.push(
-        truncateWithAnsi(
-          `${'  '}${c.faint(`↑↓ move ${g.dot} 1-${Math.min(9, config.options.length)} jump ${g.dot} enter select ${g.dot} esc cancel${position}`)}`,
-          safeWidth
-        )
+      let footerScroll = '';
+      if (canScrollUp && canScrollDown) {
+        footerScroll = chalk.dim(`  ↑ ... (${cursor + 1}/${config.options.length}) ... ↓`);
+      } else if (canScrollUp) {
+        footerScroll = chalk.dim(`  ↑ ... (${cursor + 1}/${config.options.length})`);
+      } else if (canScrollDown) {
+        footerScroll = chalk.dim(`  ↓ ... (${cursor + 1}/${config.options.length})`);
+      }
+
+      const keyHint = truncateWithAnsi(
+        chalk.dim(
+          `  ↑/↓ or 1-${Math.min(9, config.options.length)} to navigate • Enter: confirm • Esc: cancel`
+        ),
+        safeWidth
       );
+
+      if (footerScroll) {
+        lines.push(footerScroll);
+      }
+      lines.push(keyHint);
 
       return lines.join('\n');
     };
@@ -675,7 +827,10 @@ export async function interactiveSelect<T extends string = string>(
       }
       const chosen = config.options[cursor];
       process.stdout.write(
-        `${'  '}${c.brand(g.tick)} ${c.ink(config.message)}  ${c.muted(chosen.label)}\n\n`
+        chalk.bold(config.message) +
+          ' ' +
+          chalk.hex('#00A3FF').bold(chosen.label) +
+          '\n\n'
       );
       resolve(chosen.value);
     };
@@ -685,7 +840,7 @@ export async function interactiveSelect<T extends string = string>(
       if (lastLineCount > 0) {
         process.stdout.write(`\x1b[${lastLineCount}A\r\x1b[J`);
       }
-      process.stdout.write(`${'  '}${c.faint(`${g.dot} ${config.message} · cancelled`)}\n\n`);
+      process.stdout.write(chalk.dim(`${config.message} (cancelled)\n\n`));
       resolve(null);
     };
 
@@ -752,7 +907,7 @@ export async function interactiveSelect<T extends string = string>(
         // Ctrl+C
         if (rest.startsWith('\x03')) {
           cleanup();
-          process.stdout.write('\r\n' + c.dim('leaving iub cli\n'));
+          process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
           process.exit(0);
         }
 
@@ -778,7 +933,7 @@ export async function interactiveSelect<T extends string = string>(
 
           if (parsed.type === 'ctrl_c') {
             cleanup();
-            process.stdout.write('\r\n' + c.dim('leaving iub cli\n'));
+            process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
             process.exit(0);
           }
           if (parsed.type === 'escape') {
@@ -885,7 +1040,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
       const termCols = process.stdout.columns || 80;
       const safeWidth = Math.max(36, termCols - 6);
       const lines: string[] = [];
-      lines.push(truncateWithAnsi(`${'  '}${c.brand(g.markBuild)} ${c.ink.bold(config.message)}`, safeWidth));
+      lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
 
       const rawDisplay = config.mask ? '•'.repeat(value.length) : value;
       let visible = rawDisplay;
@@ -898,14 +1053,14 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
       const shown =
         value.length === 0 && config.placeholder
-          ? c.dim(truncateWithAnsi(config.placeholder, safeWidth - 6))
-          : c.ink(visible);
-      lines.push(`  ${c.brand(g.chevron)} ${shown}`);
+          ? chalk.dim(truncateWithAnsi(config.placeholder, safeWidth - 6))
+          : chalk.white(visible);
+      lines.push(`  ${chalk.hex('#00A3FF').bold('❯')} ${shown}`);
 
       if (errorMsg) {
-        lines.push(`    ${c.danger(g.cross)} ${c.danger(truncateWithAnsi(errorMsg, safeWidth - 6))}`);
+        lines.push(chalk.red(`  ${truncateWithAnsi(errorMsg, safeWidth - 6)}`));
       } else {
-        lines.push(`    ${c.faint(`enter confirm ${g.dot} esc cancel`)}`);
+        lines.push(chalk.dim('  Enter: confirm • Esc: cancel'));
       }
 
       if (lastLines > 0) {
@@ -948,9 +1103,9 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
       }
       cleanup();
       finishClear();
-      const shownDone = config.mask ? c.dim('••••••••') : c.brandSoft(value || '(empty)');
+      const shownDone = config.mask ? chalk.dim('••••••••') : chalk.hex('#00A3FF').bold(value || '(empty)');
       process.stdout.write(
-        `${'  '}${c.brand(g.tick)} ${c.ink(config.message)}  ${shownDone}\n\n`
+        chalk.bold(config.message) + ' ' + shownDone + '\n\n'
       );
       resolve(value);
     };
@@ -958,7 +1113,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     const cancel = () => {
       cleanup();
       finishClear();
-      process.stdout.write(`${'  '}${c.faint(`${g.dot} ${config.message} · cancelled`)}\n\n`);
+      process.stdout.write(chalk.dim(`${config.message} (cancelled)\n\n`));
       resolve(null);
     };
 
@@ -1016,7 +1171,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
       if (str === '\x03') {
         cleanup();
-        process.stdout.write('\r\n' + c.dim('leaving iub cli\n'));
+        process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
         process.exit(0);
       }
 
@@ -1109,13 +1264,13 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     const termCols = process.stdout.columns || 80;
     const safeWidth = Math.max(36, termCols - 6);
     const initLines = [
-      truncateWithAnsi(`${'  '}${c.brand(g.markBuild)} ${c.ink.bold(config.message)}`, safeWidth),
-      `  ${c.brand(g.chevron)} ${
+      truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth),
+      `  ${chalk.hex('#00A3FF').bold('❯')} ${
         value.length === 0 && config.placeholder
-          ? c.dim(truncateWithAnsi(config.placeholder, safeWidth - 6))
-          : c.ink(config.mask ? '•'.repeat(value.length) : value)
+          ? chalk.dim(truncateWithAnsi(config.placeholder, safeWidth - 6))
+          : chalk.white(config.mask ? '•'.repeat(value.length) : value)
       }`,
-      `    ${c.faint(`enter confirm ${g.dot} esc cancel`)}`,
+      chalk.dim('  Enter: confirm • Esc: cancel'),
     ];
     process.stdout.write(initLines.join('\n') + '\n');
     lastLines = initLines.length;
@@ -1126,9 +1281,32 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
   });
 }
 
+function writeDockedBox(rows: number, cols: number, model: string, mode: 'build' | 'plan'): void {
+  const isBuild = mode === 'build';
+  const borderColor = isBuild ? chalk.hex('#00A3FF') : chalk.hex('#FFB300');
+  const boxWidth = getSafeBoxWidth(cols);
+  const { topRow, contentRow, hintRow, bottomRow } = getDockedRows(rows);
+
+  const topBorder = renderTopBorder(boxWidth, isBuild, model, borderColor);
+  const contentLine = renderContentLine(boxWidth, '', true, isBuild, borderColor);
+  const bottomBorder = renderBottomBorder(boxWidth, borderColor);
+
+  process.stdout.write(`\x1b[${topRow - 1};1H\x1b[2K`);
+  process.stdout.write(`\x1b[${topRow};1H\x1b[2K${topBorder}`);
+  process.stdout.write(`\x1b[${contentRow};1H\x1b[2K${contentLine}`);
+  for (let r = contentRow + 1; r < (hintRow || bottomRow); r++) {
+    process.stdout.write(`\x1b[${r};1H\x1b[2K${borderColor('│ ')}`);
+  }
+  if (hintRow) {
+    const hintLine = borderColor('│ ') + chalk.dim('· Shift+Enter: newline • /help for commands • ↑/↓: history');
+    process.stdout.write(`\x1b[${hintRow};1H\x1b[2K${hintLine}`);
+  }
+  process.stdout.write(`\x1b[${bottomRow};1H\x1b[2K${bottomBorder}`);
+  process.stdout.write(`\x1b[${rows};1H\x1b[2K`);
+}
 
 /**
- * Legacy fixed dock is disabled in favour of the inline prompt block.
+ * Fixed dock is disabled in favor of clean inline boxed prompt.
  * Keeps standard terminal scrollback intact without pinned headers or buffer displacement.
  */
 export function activateFixedDock(
@@ -1154,12 +1332,8 @@ export function updateDockedModel(
 }
 
 export function deactivateFixedDock(): void {
-  const wasActive = _dockedActive || _dockedPromptActive;
   _dockedActive = false;
   _dockedPromptActive = false;
-  // One-shot commands never touched the alternate screen or cursor; emitting
-  // reset escapes there would leak raw control bytes into piped output.
-  if (!wasActive || !process.stdout.isTTY) return;
   try {
     process.stdout.write('\x1b[r\x1b[?25h');
   } catch {}
@@ -1198,12 +1372,407 @@ export function getPromptHistory(): string[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PROMPT ENTRY — the borderless four-row glyph block
+// DOCKED PROMPT — Interactive reader inside fixed bottom box
 // ─────────────────────────────────────────────────────────────────────────────
 async function readDockedPrompt(options: OpenCodePromptOptions): Promise<string | null> {
   return readInlinePrompt(options);
 }
 
+async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<string | null> {
+  const isBuildMode = options.mode === 'build';
+  const borderColor = isBuildMode ? chalk.hex('#00A3FF') : chalk.hex('#FFB300');
+
+  return new Promise((resolve) => {
+    const rows = process.stdout.rows!;
+    const cols = process.stdout.columns!;
+    const boxWidth = getSafeBoxWidth(cols);
+    const { boxRows, contentRow, hintRow } = getDockedRows(rows);
+    const startCol = 5;
+    _dockedPromptActive = true;
+
+    writeDockedBox(rows, cols, options.model, options.mode);
+
+    const scrollBottom = rows - boxRows;
+    process.stdout.write('\x1b[r');
+
+    process.stdout.write(`\x1b[${contentRow};${startCol}H\x1b[?25h`);
+
+    let bufferLines = [''];
+    let cursorLine = 0;
+    let cursorCol = 0;
+    let inBracketedPaste = false;
+    let pasteBuffer = '';
+    let historyIdx = -1;
+    let savedDraft = '';
+
+    const wasRaw = enterRawStdin();
+    try {
+      process.stdout.write('\x1b[?2004h');
+    } catch {}
+
+    const updateActiveLine = () => {
+      const displayLine = bufferLines.length > 1 ? bufferLines.join(' ↵ ') : bufferLines[cursorLine];
+      const lineStr = renderContentLine(
+        boxWidth,
+        displayLine,
+        true,
+        isBuildMode,
+        borderColor
+      );
+      const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
+      process.stdout.write(`\x1b[${contentRow};1H\x1b[2K${lineStr}`);
+      if (hintRow) {
+        if (bufferLines.length > 1) {
+          const secondLine = renderContentLine(
+            boxWidth,
+            bufferLines.slice(1).join(' ↵ '),
+            false,
+            isBuildMode,
+            borderColor
+          );
+          process.stdout.write(`\x1b[${hintRow};1H\x1b[2K${secondLine}`);
+        } else if (displayLine.length === 0) {
+          const hint = borderColor('│ ') + chalk.dim('· Shift+Enter: newline • /help for commands');
+          process.stdout.write(`\x1b[${hintRow};1H\x1b[2K${hint}`);
+        } else {
+          process.stdout.write(`\x1b[${hintRow};1H\x1b[2K${borderColor('│ ')}`);
+        }
+      }
+      process.stdout.write(`\x1b[${contentRow};${absCol}H`);
+    };
+
+    let escBuffer = '';
+    let escTimeout: NodeJS.Timeout | null = null;
+
+    const cleanup = () => {
+      _dockedPromptActive = false;
+      if (escTimeout) clearTimeout(escTimeout);
+      try { process.stdout.write('\x1b[?2004l'); } catch {}
+      process.stdin.removeListener('data', onData);
+      try {
+        if (!wasRaw && process.stdin.isTTY) process.stdin.setRawMode(false);
+      } catch {}
+    };
+
+    const submit = () => {
+      cleanup();
+      const fullContent = bufferLines.join('\n').trim();
+      if (fullContent.length > 0) {
+        addPromptHistory(fullContent);
+      }
+      historyIdx = -1;
+      savedDraft = '';
+
+      // Clear docked input box cleanly so agent/command output never overlaps bottom borders
+      process.stdout.write(`\x1b[${scrollBottom};1H\x1b[J`);
+
+      // Print prompt into scrolling workspace above output
+      const promptArrow = isBuildMode
+        ? chalk.hex('#00A3FF').bold('❯ ')
+        : chalk.hex('#FFB300').bold('❯ ');
+
+      for (let i = 0; i < bufferLines.length; i++) {
+        const pfx = i === 0 ? promptArrow : chalk.dim('· ');
+        process.stdout.write(`${pfx}${chalk.white.bold(bufferLines[i])}\r\n`);
+      }
+      process.stdout.write('\x1b[?25h');
+      resolve(fullContent);
+    };
+
+    const cancel = () => {
+      // Escape clears the prompt buffer without quitting IUB CLI
+      bufferLines = [''];
+      cursorLine = 0;
+      cursorCol = 0;
+      updateActiveLine();
+    };
+
+    const handlePastedText = (pasted: string) => {
+      const normalized = pasted.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const pastedLines = normalized.split('\n');
+      const cur = bufferLines[cursorLine];
+      if (pastedLines.length === 1) {
+        bufferLines[cursorLine] = cur.slice(0, cursorCol) + pastedLines[0] + cur.slice(cursorCol);
+        cursorCol += pastedLines[0].length;
+      } else {
+        const before = cur.slice(0, cursorCol);
+        const after = cur.slice(cursorCol);
+        bufferLines[cursorLine] = before + pastedLines[0];
+        const middle = pastedLines.slice(1, -1);
+        const last = pastedLines[pastedLines.length - 1];
+        bufferLines.splice(cursorLine + 1, 0, ...middle, last + after);
+        cursorLine += pastedLines.length - 1;
+        cursorCol = last.length;
+      }
+      updateActiveLine();
+    };
+
+    const onData = (data: Buffer) => {
+      let str = stripTerminalControlNoise(data.toString('utf-8'));
+      if (!str) return;
+
+      if (str.includes('\x1b[200~')) {
+        inBracketedPaste = true;
+        const afterStart = str.split('\x1b[200~')[1] || '';
+        if (afterStart.includes('\x1b[201~')) {
+          const endIdx = afterStart.indexOf('\x1b[201~');
+          const pastedContent = afterStart.slice(0, endIdx);
+          const trailing = afterStart.slice(endIdx + '\x1b[201~'.length);
+          inBracketedPaste = false;
+          if (pastedContent) handlePastedText(pastedContent);
+          if (!trailing) return;
+          str = trailing;
+        } else {
+          pasteBuffer += afterStart;
+          return;
+        }
+      }
+      if (inBracketedPaste) {
+        if (str.includes('\x1b[201~')) {
+          const endIdx = str.indexOf('\x1b[201~');
+          const beforeEnd = str.slice(0, endIdx);
+          const trailing = str.slice(endIdx + '\x1b[201~'.length);
+          pasteBuffer += beforeEnd;
+          inBracketedPaste = false;
+          const full = pasteBuffer;
+          pasteBuffer = '';
+          if (full) handlePastedText(full);
+          if (!trailing) return;
+          str = trailing;
+        } else {
+          pasteBuffer += str;
+          return;
+        }
+      }
+
+      // Handle fast-typed coalesced chunk ending in Enter vs genuine multiline paste
+      if (str.length > 2 && (str.includes('\n') || str.includes('\r')) && !str.includes('\x1b')) {
+        const endsWithEnter = /[\r\n]$/.test(str);
+        const body = str.replace(/[\r\n]+$/, '');
+        if (endsWithEnter && !body.includes('\r') && !body.includes('\n')) {
+          if (body.length > 0) {
+            handlePastedText(body);
+          }
+          if (bufferLines.join('\n').trim().length > 0) {
+            submit();
+          }
+          return;
+        }
+        handlePastedText(str);
+        return;
+      }
+
+      // Ctrl+C: Clean Exit
+      if (str === '\x03') {
+        cleanup();
+        deactivateFixedDock();
+        process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
+        process.exit(0);
+      }
+
+      // Tab / F2: Model switcher
+      if (str === '\t' || str === '\x09' || str === '\x1bOQ' || str === '\x1b[12~') {
+        cleanup();
+        process.stdout.write(`\x1b[${scrollBottom};1H\x1b[J`);
+        resolve('/model');
+        return;
+      }
+
+      // Ctrl+D: Exit if empty
+      if (str === '\x04') {
+        if (bufferLines.join('').length === 0) {
+          cleanup();
+          deactivateFixedDock();
+          process.stdout.write('\r\n' + chalk.yellow('Exiting IUB CLI...\n'));
+          process.exit(0);
+        }
+      }
+
+      // Escape: clear input (never abruptly kill the CLI)
+      if (str === '\x1b') {
+        cancel();
+        return;
+      }
+
+      // Shift+Enter / Alt+Enter: newline inside buffer.
+      // A bare LF is handled as Enter below, because several terminals send LF
+      // for a normal Enter press.
+      if (
+        str === '\x1b\x0d' ||
+        str === '\x1b\r' ||
+        str === '\x1b[13;2u' ||
+        str === '\x1b[13;5u'
+      ) {
+        const cur = bufferLines[cursorLine];
+        const before = cur.slice(0, cursorCol);
+        const after = cur.slice(cursorCol);
+        bufferLines[cursorLine] = before;
+        bufferLines.splice(cursorLine + 1, 0, after);
+        cursorLine++;
+        cursorCol = 0;
+        updateActiveLine();
+        return;
+      }
+
+      // Enter: submit
+      if (str === '\r' || str === '\n' || str === '\r\n' || str === '\x1bOM' || str === '\x1b[13~') {
+        if (bufferLines.join('\n').trim().length === 0) return;
+        submit();
+        return;
+      }
+
+      // Backspace
+      if (str === '\x08' || str === '\x7f') {
+        if (cursorCol > 0) {
+          const cur = bufferLines[cursorLine];
+          bufferLines[cursorLine] = cur.slice(0, cursorCol - 1) + cur.slice(cursorCol);
+          cursorCol--;
+          updateActiveLine();
+        } else if (cursorLine > 0) {
+          const cur = bufferLines[cursorLine];
+          const prev = bufferLines[cursorLine - 1];
+          cursorCol = prev.length;
+          bufferLines[cursorLine - 1] = prev + cur;
+          bufferLines.splice(cursorLine, 1);
+          cursorLine--;
+          updateActiveLine();
+        }
+        return;
+      }
+
+      // Arrow keys & History navigation
+      if (str === '\x1b[D' || str === '\x1bOD') { // Left
+        if (cursorCol > 0) {
+          cursorCol--;
+          const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
+          process.stdout.write(`\x1b[${contentRow};${absCol}H`);
+        } else if (cursorLine > 0) {
+          cursorLine--;
+          cursorCol = bufferLines[cursorLine].length;
+          updateActiveLine();
+        }
+        return;
+      }
+      if (str === '\x1b[C' || str === '\x1bOC') { // Right
+        if (cursorCol < bufferLines[cursorLine].length) {
+          cursorCol++;
+          const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
+          process.stdout.write(`\x1b[${contentRow};${absCol}H`);
+        } else if (cursorLine < bufferLines.length - 1) {
+          cursorLine++;
+          cursorCol = 0;
+          updateActiveLine();
+        }
+        return;
+      }
+      if (str === '\x1b[A' || str === '\x1bOA' || str === '\x10') { // Up / Ctrl+P (History Backward)
+        if (cursorLine > 0) {
+          cursorLine--;
+          cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
+          updateActiveLine();
+          return;
+        }
+        if (_commandHistory.length > 0) {
+          if (historyIdx === -1) {
+            savedDraft = bufferLines.join('\n');
+          }
+          if (historyIdx < _commandHistory.length - 1) {
+            historyIdx++;
+            const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
+            bufferLines = histItem.split('\n');
+            cursorLine = bufferLines.length - 1;
+            cursorCol = bufferLines[cursorLine].length;
+            updateActiveLine();
+          }
+        }
+        return;
+      }
+      if (str === '\x1b[B' || str === '\x1bOB' || str === '\x0e') { // Down / Ctrl+N (History Forward)
+        if (cursorLine < bufferLines.length - 1) {
+          cursorLine++;
+          cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
+          updateActiveLine();
+          return;
+        }
+        if (historyIdx > 0) {
+          historyIdx--;
+          const histItem = _commandHistory[_commandHistory.length - 1 - historyIdx];
+          bufferLines = histItem.split('\n');
+          cursorLine = 0;
+          cursorCol = bufferLines[0].length;
+          updateActiveLine();
+        } else if (historyIdx === 0) {
+          historyIdx = -1;
+          bufferLines = savedDraft.split('\n');
+          cursorLine = 0;
+          cursorCol = bufferLines[0].length;
+          updateActiveLine();
+        }
+        return;
+      }
+
+      // PageUp (\x1b[5~): Jump to oldest history entry
+      if (str === '\x1b[5~') {
+        if (_commandHistory.length > 0) {
+          if (historyIdx === -1) savedDraft = bufferLines.join('\n');
+          historyIdx = _commandHistory.length - 1;
+          bufferLines = _commandHistory[0].split('\n');
+          cursorLine = 0;
+          cursorCol = bufferLines[0].length;
+          updateActiveLine();
+        }
+        return;
+      }
+
+      // PageDown (\x1b[6~): Jump to latest draft entry
+      if (str === '\x1b[6~') {
+        if (historyIdx !== -1) {
+          historyIdx = -1;
+          bufferLines = savedDraft.split('\n');
+          cursorLine = 0;
+          cursorCol = bufferLines[0].length;
+          updateActiveLine();
+        }
+        return;
+      }
+
+      // Home / End
+      if (str === '\x1b[H' || str === '\x1b[1~') {
+        cursorCol = 0;
+        process.stdout.write(`\x1b[${contentRow};${startCol}H`);
+        return;
+      }
+      if (str === '\x1b[F' || str === '\x1b[4~') {
+        cursorCol = bufferLines[cursorLine].length;
+        const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
+        process.stdout.write(`\x1b[${contentRow};${absCol}H`);
+        return;
+      }
+
+      if (str.startsWith('\x1b[')) return;
+
+      // Printable single char
+      if (str.length === 1 && str.charCodeAt(0) >= 32) {
+        const cur = bufferLines[cursorLine];
+        bufferLines[cursorLine] = cur.slice(0, cursorCol) + str + cur.slice(cursorCol);
+        cursorCol++;
+        updateActiveLine();
+        return;
+      }
+
+      // Multi-char text
+      if (str.length > 0 && !str.includes('\x1b')) {
+        const cur = bufferLines[cursorLine];
+        bufferLines[cursorLine] = cur.slice(0, cursorCol) + str + cur.slice(cursorCol);
+        cursorCol += str.length;
+        updateActiveLine();
+        return;
+      }
+    };
+
+    process.stdin.on('data', onData);
+  });
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // INLINE PROMPT — Fallback for small screens or non-TTY
@@ -1261,7 +1830,7 @@ function nextNonTtyLine(): Promise<string | null> {
 
 async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string | null> {
   const isBuildMode = options.mode === 'build';
-  const borderColor = accent(options.mode);
+  const borderColor = isBuildMode ? chalk.hex('#00A3FF') : chalk.hex('#FFB300');
 
   if (!process.stdin.isTTY) {
     while (true) {
@@ -1286,13 +1855,8 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
     let savedDraft = '';
 
     const boxWidth = getSafeBoxWidth();
-    const textCapacity = Math.max(1, boxWidth - 5);
-    const hintText =
-      boxWidth >= 70
-        ? `shift+enter newline ${g.dot} ↑↓ history ${g.dot} tab models ${g.dot} /help`
-        : boxWidth >= 52
-        ? `shift+enter newline ${g.dot} tab models ${g.dot} /help`
-        : `tab models ${g.dot} /help`;
+    const textCapacity = Math.max(1, boxWidth - 6);
+    const hintText = '· Shift+Enter: newline • /help for commands • ↑/↓: history';
 
     const getActiveCol = () => {
       const line = bufferLines[cursorLine] || '';
@@ -1301,9 +1865,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       return 5 + Math.min(beforeWidth, textCapacity);
     };
 
-    process.stdout.write(
-      renderTopBorder(boxWidth, isBuildMode, options.model, borderColor, options.provider) + '\n'
-    );
+    process.stdout.write(renderTopBorder(boxWidth, isBuildMode, options.model, borderColor) + '\n');
     process.stdout.write(renderContentLine(boxWidth, '', true, isBuildMode, borderColor) + '\n');
     process.stdout.write(renderHintLine(boxWidth, hintText, borderColor) + '\n');
     process.stdout.write(renderBottomBorder(boxWidth, borderColor));
@@ -1368,16 +1930,18 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       historyIdx = -1;
       savedDraft = '';
 
-      // Move cursor up to the state row and cleanly clear the whole prompt block
+      // Move cursor up to top border and cleanly clear the box
       const linesUpToTop = cursorLine + 1;
       process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
 
-      const promptArrow = `${borderColor(g.chevron)} `;
+      const promptArrow = isBuildMode
+        ? chalk.hex('#00A3FF').bold('❯ ')
+        : chalk.hex('#FFB300').bold('❯ ');
 
       const submittedLines = fullContent.split('\n');
       for (let i = 0; i < submittedLines.length; i++) {
-        const pfx = i === 0 ? `${'  '}${promptArrow}` : `${'  '}${c.faint(g.rail)} `;
-        process.stdout.write(`${pfx}${c.ink.bold(submittedLines[i])}\r\n`);
+        const pfx = i === 0 ? promptArrow : chalk.dim('· ');
+        process.stdout.write(`${pfx}${chalk.white.bold(submittedLines[i])}\r\n`);
       }
       process.stdout.write('\r\n');
       resolve(fullContent);
@@ -1576,7 +2140,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           cleanup();
           const down = (bufferLines.length - 1 - cursorLine) + 2;
           process.stdout.write(`\x1b[${down}B\r\n`);
-          process.stdout.write(c.dim('Exiting IUB CLI...\n'));
+          process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
           process.exit(0);
         }
 
@@ -1593,7 +2157,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
             cleanup();
             const down = (bufferLines.length - 1 - cursorLine) + 2;
             process.stdout.write(`\x1b[${down}B\r\n`);
-            process.stdout.write(c.dim('Exiting IUB CLI...\n'));
+            process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
             process.exit(0);
           }
           idx += 1;
@@ -1625,7 +2189,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
             cleanup();
             const down = (bufferLines.length - 1 - cursorLine) + 2;
             process.stdout.write(`\x1b[${down}B\r\n`);
-            process.stdout.write(c.dim('Exiting IUB CLI...\n'));
+            process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
             process.exit(0);
           }
           if (parsed.type === 'tab' || parsed.type === 'f2') {
@@ -1916,13 +2480,11 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
   }
 
   if (attachedFiles.length > 0) {
-    console.log('');
     console.log(
-      `${'  '}${c.brand('▌')} ${c.ink.bold('ingested')} ${c.dim(
-        `${attachedFiles.length} item${attachedFiles.length === 1 ? '' : 's'}`
-      )}`
+      chalk.bgHex('#002B5C').hex('#00A3FF').bold(' Resource Ingestion: ') +
+        chalk.white(` ${attachedFiles.length} item(s): `) +
+        chalk.cyan.bold(attachedFiles.join(', '))
     );
-    console.log(`${'  '}${c.brand('▌')} ${c.muted(attachedFiles.join(', '))}`);
   }
 
   return {

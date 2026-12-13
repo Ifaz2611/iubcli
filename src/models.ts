@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import {
   ProviderType,
   IUBCLIConfig,
@@ -14,7 +15,6 @@ import {
 } from './config.js';
 import { createSpinner } from './ui.js';
 import { prepareInteractiveArea, interactiveSelect, interactiveInput } from './prompt.js';
-import { c, g, kv, section } from './theme.js';
 
 export interface AgentModelPreset {
   id: string;
@@ -1086,83 +1086,83 @@ export async function selectAgentModelInteractive(
         currentConfig.savedProviders?.custom?.apiKey)
   );
 
-  const orBadge = hasOpenRouterReady ? c.brand(' · ready') : c.faint(' · openrouter key needed');
-  const geminiBadge = hasGeminiReady ? c.brand(' · ready') : c.faint(' · gemini key needed');
-  const groqBadge = hasGroqReady ? c.brand(' · ready') : c.faint(' · groq key needed');
+  const orBadge = hasOpenRouterReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs OpenRouter Key]');
+  const geminiBadge = hasGeminiReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs Gemini Key]');
+  const groqBadge = hasGroqReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs Groq Key]');
 
   const currentPreset = AGENT_MODELS.find((m) => m.id === currentConfig.model);
   const defaultCategory =
     currentPreset?.category ||
     (currentConfig.provider === 'gemini' ? 'gemini' : currentConfig.provider === 'openrouter' ? 'free' : 'free');
 
-  section('model selector', 'pick a category, then a model');
+  console.log(chalk.bold.hex('#00A3FF')('\nIUB CLI AI Agent & Model Selector\n'));
 
   // 1. Choose Category (or use initialCategory shortcut)
   let categoryChoice = initialCategory;
   if (!categoryChoice) {
     categoryChoice = (await interactiveSelect({
-      message: 'choose a category',
+      message: 'Select Agent Category:',
       initialValue: defaultCategory,
       maxItems: selectMaxItems,
       options: [
         {
           value: 'gemini',
-          label: `${c.ink.bold('google gemini free suite')}${geminiBadge}`,
+          label: `${chalk.bold.yellow('Google Gemini Free Suite')}${geminiBadge}`,
           hint: 'Gemini 3.5/3.1 Flash Lite, Gemma 4 • 1M-2M context, 1,500 req/day free',
         },
         {
           value: 'free',
-          label: `${c.ink.bold('free models & zero-key starter')}${orBadge}`,
+          label: `${chalk.bold.green('Free Models & Zero-Key Starter AI')}${orBadge}`,
           hint: 'Includes Zero-Key GPT-OSS 20B (no key) + OpenRouter free models (Nemotron, Gemma 4)',
         },
         {
           value: 'live_sync',
-          label: `${c.ink.bold('live sync · openrouter free models')}${orBadge}`,
+          label: `${chalk.bold.hex('#00FFFF')('Live Sync: OpenRouter Active Free Models')}${orBadge}`,
           hint: 'Queries OpenRouter API live for active tool-capable free models',
         },
         {
           value: 'zen',
-          label: `${c.ink.bold('opencode & freebuff roster')}${orBadge}`,
+          label: `${chalk.bold.hex('#00E5FF')('OpenCode & Freebuff Built-in Roster')}${orBadge}`,
           hint: 'DeepSeek V4.1, GLM 5.3, Solar routed via OpenRouter',
         },
         {
           value: 'deepseek',
-          label: `${c.ink.bold('deepseek frontier models')}`,
+          label: `${chalk.bold.hex('#00D2FF')('DeepSeek Frontier Models')}`,
           hint: 'DeepSeek Platform (5M free), Groq & OpenRouter',
         },
         {
           value: 'hy4',
-          label: `${c.ink.bold('tencent hy4 suite')}${orBadge}`,
+          label: `${chalk.bold.hex('#FF6D00')('Tencent HY4 Suite')}${orBadge}`,
           hint: 'Hy4 Flash, Hy4 1M Frontier (1M tokens context)',
         },
         {
           value: 'glm',
-          label: `${c.ink.bold('zhipu glm 5.3 suite')}${orBadge}`,
+          label: `${chalk.bold.hex('#7C4DFF')('Zhipu AI GLM 5.3 Suite')}${orBadge}`,
           hint: 'GLM 5.3 Flash, GLM 5.3 1M (daily free tokens)',
         },
         {
           value: 'groq',
-          label: `${c.ink.bold('groq & cerebras free tier')}${groqBadge}`,
+          label: `${chalk.bold.hex('#FF9900')('Groq & Cerebras Free Tier')}${groqBadge}`,
           hint: 'Llama 3.3 70B, Qwen Coder • 14,400 requests/day, 500+ tok/s',
         },
         {
           value: 'flagship',
-          label: `${c.ink.bold('frontier flagship coding agents')}${orBadge}`,
+          label: `${chalk.bold.hex('#FFD700')('Frontier Flagship Coding Agents')}${orBadge}`,
           hint: 'Claude 3.5 Sonnet, GPT-4o, Codestral via OpenRouter',
         },
         {
           value: 'local',
-          label: `${c.ink.bold('local offline models')} ${c.dim('· no key needed')}`,
+          label: `${chalk.bold.magenta('Local Offline Models')} ${chalk.green('[No API Key Needed]')}`,
           hint: 'Runs 100% locally via Ollama on localhost:11434',
         },
         {
           value: 'all',
-          label: `${c.ink.bold('browse all model presets')}`,
+          label: `${chalk.bold('Browse All Model Presets')}`,
           hint: 'View complete catalog of all presets',
         },
         {
           value: 'custom',
-          label: `${c.ink.bold('enter a custom model id')}`,
+          label: `${chalk.bold(' Enter Custom Model ID Manually')}`,
           hint: 'Type any model slug for your current provider',
         },
       ],
@@ -1174,16 +1174,16 @@ export async function selectAgentModelInteractive(
   // Handle custom input
   if (categoryChoice === 'custom') {
     const customModel = await interactiveInput({
-      message: 'enter a model id',
+      message: 'Enter model ID:',
       initialValue: currentConfig.model,
-      validate: (v) => (!v || v.trim().length === 0 ? 'model id cannot be empty' : undefined),
+      validate: (v) => (!v || v.trim().length === 0 ? 'Model ID cannot be empty!' : undefined),
     });
 
     if (!customModel) return null;
 
     currentConfig.model = customModel.trim();
     saveConfig(currentConfig);
-    console.log(`\n  ${c.brand(g.tick)} ${c.dim('model')} ${c.ink(currentConfig.model)}\n`);
+    console.log(chalk.green(`Active Agent Model set to: ${chalk.bold(currentConfig.model)}\n`));
     return currentConfig;
   }
 
@@ -1197,10 +1197,10 @@ export async function selectAgentModelInteractive(
     spinner.stop();
 
     if (liveModels.length > 0) {
-      console.log(`\n  ${c.brand(g.tick)} ${c.dim('live sync')} ${c.muted(`${liveModels.length} active free tool-capable models`)}\n`);
+      console.log(chalk.green(`Found ${liveModels.length} active free tool-capable models on OpenRouter!\n`));
       modelsToShow = liveModels;
     } else {
-      console.log(`\n  ${c.warn(g.warn)} ${c.dim('openrouter unreachable')} ${c.faint('falling back to built-in presets')}\n`);
+      console.log(chalk.yellow('Could not connect to OpenRouter live API. Falling back to built-in presets.\n'));
       modelsToShow = AGENT_MODELS.filter((m) => m.category === 'free');
     }
   } else if (categoryChoice === 'local') {
@@ -1233,12 +1233,12 @@ export async function selectAgentModelInteractive(
 
   const modelOptions = modelsToShow.map((m) => ({
     value: m.id,
-    label: `${c.ink.bold(m.name)} ${c.faint(m.badge || m.category)}`,
+    label: `${chalk.bold(m.name)} ${chalk.dim(`[${m.badge || m.category}]`)}`,
     hint: `${m.contextLength ? `${m.contextLength} context • ` : ''}${m.description}`,
   }));
 
   const selectedModelId = await interactiveSelect({
-    message: 'choose a model',
+    message: 'Select AI Model:',
     initialValue: currentConfig.model,
     maxItems: selectMaxItems,
     options: modelOptions,
@@ -1255,12 +1255,12 @@ export async function selectAgentModelInteractive(
   const updatedConfig = await resolveAndSavePreset(preset, currentConfig);
   if (!updatedConfig) return null;
 
-  console.log('');
-  console.log(`${'  '}${c.brand(g.tick)} ${c.ink.bold('model active')}`);
-  console.log(kv('name', c.ink(preset.name)));
-  console.log(kv('provider', c.muted(formatProviderLabel(updatedConfig))));
-  console.log(kv('id', c.brandSoft(preset.id)));
-  console.log('');
+  console.log(
+    chalk.green(
+      `Active Agent Model: ${chalk.bold(preset.name)}\n` +
+        `  Provider: ${chalk.bold(formatProviderLabel(updatedConfig))} • Model ID: ${chalk.cyan(preset.id)}\n`
+    )
+  );
 
   return updatedConfig;
 }
@@ -1335,16 +1335,16 @@ async function resolveAndSavePreset(
         : PROVIDER_KEY_URLS[targetProvider];
 
       const promptChoice = await interactiveSelect<'enter' | 'cancel'>({
-        message: `${serviceName} needs an api key for "${preset.id}" · what next?`,
+        message: `${serviceName} requires an API key to use "${preset.id}". What would you like to do?`,
         options: [
           {
             value: 'cancel',
-            label: c.brand(`keep using the current model ${c.muted(`(${currentConfig.model})`)}`),
+            label: chalk.green(`Keep using current model (${currentConfig.model})`),
             hint: 'Do not ask for a key — keep working immediately',
           },
           {
             value: 'enter',
-            label: c.muted(`enter an api key for ${serviceName}`),
+            label: chalk.cyan(`Enter API Key for ${serviceName}`),
             hint: serviceUrl,
           },
         ],
@@ -1354,12 +1354,12 @@ async function resolveAndSavePreset(
         return null;
       }
 
-      console.log(`${'  '}${c.dim(`get an api key for ${serviceName}`)} ${c.brandSoft.underline(serviceUrl)}\n`);
+      console.log(chalk.white('  Get API key for ' + serviceName + ': ') + chalk.bold.underline.cyan(serviceUrl) + '\n');
 
       const enteredKey = await interactiveInput({
-        message: `paste an api key for ${serviceName}`,
+        message: `Enter API Key for ${serviceName}:`,
         mask: true,
-        validate: (v) => (!v || v.trim().length === 0 ? 'key cannot be empty' : undefined),
+        validate: (v) => (!v || v.trim().length === 0 ? 'Key cannot be empty!' : undefined),
       });
 
       if (!enteredKey) return null;

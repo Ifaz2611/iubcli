@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Conf from 'conf';
 import { interactiveSelect, interactiveInput } from './prompt.js';
-import { c, g, measure, rule, section } from './theme.js';
+import chalk from 'chalk';
 
 let _cachedAppVersion: string | null = null;
 
@@ -453,21 +453,27 @@ export function updateModel(newModel: string): void {
  * Shared styled section header (avoids orphaned @clack box borders when paired with interactiveSelect).
  */
 function printSetupHeader(title: string, subtitle?: string): void {
-  section(title, subtitle);
-  console.log('');
+  const cols = process.stdout.columns || 80;
+  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(40, Math.min(cols - 4, 68))));
+  console.log('\n' + line);
+  console.log(`  ${chalk.bold.hex('#00A3FF')(title)}`);
+  if (subtitle) {
+    console.log(`  ${chalk.dim(subtitle)}`);
+  }
+  console.log(line + '\n');
 }
 
 function printSetupComplete(providerLabel: string, model: string, extraNote?: string): void {
-  const target = measure(68);
-  console.log(`${'  '}${rule(target)}`);
-  console.log(`${'  '}${c.brand(g.tick)} ${c.ink.bold('configuration saved')}`);
-  console.log(`${'  '}${c.dim('provider')} ${c.muted(providerLabel)}`);
-  console.log(`${'  '}${c.dim('model')}    ${c.brandSoft(model)}`);
+  const cols = process.stdout.columns || 80;
+  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(40, Math.min(cols - 4, 68))));
+  console.log(line);
+  console.log(chalk.green.bold('  Configuration saved!'));
+  console.log(`  ${chalk.dim('Provider:')} ${chalk.bold.cyan(providerLabel)}`);
+  console.log(`  ${chalk.dim('Model:')}    ${chalk.bold.hex('#00A3FF')(model)}`);
   if (extraNote) {
-    console.log(`${'  '}${c.warn(g.warn)} ${c.dim(extraNote)}`);
+    console.log(`  ${chalk.yellow(extraNote)}`);
   }
-  console.log(`${'  '}${rule(target)}`);
-  console.log('');
+  console.log(line + '\n');
 }
 
 /**
@@ -482,7 +488,7 @@ async function selectModelForProvider(
     const geminiOptions = [
       {
         value: 'gemini-3.5-flash-lite',
-        label: `gemini-3.5-flash-lite ${c.brand('[recommended]')}`,
+        label: `gemini-3.5-flash-lite ${chalk.green('[Recommended Free]')}`,
         hint: 'Google AI Studio Free Tier: 1M context, 1,500 req/day, fast tool calling',
       },
       {
@@ -507,7 +513,7 @@ async function selectModelForProvider(
       },
       {
         value: 'custom_input',
-        label: 'enter a custom model id…',
+        label: 'Enter custom model ID manually...',
         hint: 'Type any Gemini or Gemma model slug',
       },
     ];
@@ -516,7 +522,7 @@ async function selectModelForProvider(
     const initialVal = hasMatch ? currentModel : geminiOptions[0].value;
 
     const modelChoice = await interactiveSelect({
-      message: 'select a gemini model',
+      message: 'Select Gemini Model:',
       initialValue: initialVal,
       options: geminiOptions,
     });
@@ -525,9 +531,9 @@ async function selectModelForProvider(
 
     if (modelChoice === 'custom_input') {
       const customModel = await interactiveInput({
-        message: 'enter a gemini model id',
+        message: 'Enter Gemini model ID:',
         initialValue: 'gemini-3.5-flash-lite',
-        validate: (v) => (!v || v.trim().length === 0 ? 'model id cannot be empty' : undefined),
+        validate: (v) => (!v || v.trim().length === 0 ? 'Model ID cannot be empty!' : undefined),
       });
       return customModel ? customModel.trim() : null;
     }
@@ -536,7 +542,7 @@ async function selectModelForProvider(
     const openrouterOptions = [
       {
         value: 'openrouter/free',
-        label: `openrouter/free ${c.brand('[recommended router]')}`,
+        label: `openrouter/free ${chalk.green('[Recommended Auto-Router]')}`,
         hint: 'Automatically routes to the best active free tool-capable coding model',
       },
       {
@@ -566,7 +572,7 @@ async function selectModelForProvider(
       },
       {
         value: 'custom_input',
-        label: 'enter a custom openrouter model id…',
+        label: 'Enter custom OpenRouter model ID...',
         hint: 'Type any OpenRouter model slug',
       },
     ];
@@ -575,7 +581,7 @@ async function selectModelForProvider(
     const initialVal = hasMatch ? currentModel : openrouterOptions[0].value;
 
     const modelChoice = await interactiveSelect({
-      message: 'select an openrouter model',
+      message: 'Select OpenRouter Model:',
       initialValue: initialVal,
       options: openrouterOptions,
     });
@@ -584,9 +590,9 @@ async function selectModelForProvider(
 
     if (modelChoice === 'custom_input') {
       const customModel = await interactiveInput({
-        message: 'enter an openrouter model id',
+        message: 'Enter OpenRouter model ID:',
         initialValue: 'openrouter/free',
-        validate: (v) => (!v || v.trim().length === 0 ? 'model id cannot be empty' : undefined),
+        validate: (v) => (!v || v.trim().length === 0 ? 'Model ID cannot be empty!' : undefined),
       });
       return customModel ? customModel.trim() : null;
     }
@@ -602,13 +608,13 @@ async function selectModelForProvider(
         const opts = [
           ...ollamaModels.map((m) => ({
             value: m,
-            label: `${m} ${c.brand('[local]')}`,
+            label: `${m} ${chalk.green('[Installed Locally]')}`,
             hint: '100% free & unlimited offline inference on Ollama',
           })),
-          { value: 'custom_input', label: 'enter an ollama model name…' },
+          { value: 'custom_input', label: 'Enter Ollama model name manually...' },
         ];
         const pick = await interactiveSelect({
-          message: 'select a local ollama model',
+          message: 'Select Local Ollama Model:',
           initialValue: currentModel && ollamaModels.includes(currentModel) ? currentModel : ollamaModels[0],
           options: opts,
         });
@@ -626,9 +632,9 @@ async function selectModelForProvider(
       : currentModel || 'deepseek-chat';
 
     const customModel = await interactiveInput({
-      message: 'enter a model name (e.g. llama-3.3-70b-versatile, qwen2.5-coder, deepseek-chat)',
+      message: 'Enter model name (e.g. llama-3.3-70b-versatile, qwen2.5-coder, deepseek-chat):',
       initialValue: defaultCustom,
-      validate: (v) => (!v || v.trim().length === 0 ? 'model name cannot be empty' : undefined),
+      validate: (v) => (!v || v.trim().length === 0 ? 'Model name cannot be empty!' : undefined),
     });
 
     return customModel ? customModel.trim() : null;
@@ -642,31 +648,31 @@ async function selectCustomEndpointPreset(
   existingBaseURL?: string
 ): Promise<{ label: string; baseURL: string; keyUrl?: string; defaultModel: string } | null> {
   const endpointPick = await interactiveSelect<'groq' | 'deepseek' | 'lmstudio' | 'ollama' | 'manual'>({
-    message: 'choose a custom openai-compatible endpoint',
+    message: 'Choose Custom OpenAI-Compatible Endpoint:',
     options: [
       {
         value: 'groq',
-        label: `${c.ink.bold('groq cloud')} ${c.dim('· 14,400 req/day free')}`,
+        label: `${chalk.bold('Groq Cloud')} ${chalk.green('(14,400 Req/Day Free)')}`,
         hint: 'https://api.groq.com/openai/v1 • ultra-fast 500+ tok/s',
       },
       {
         value: 'deepseek',
-        label: `${c.ink.bold('deepseek platform')} ${c.dim('· 5M free starter tokens')}`,
+        label: `${chalk.bold('DeepSeek Platform')} ${chalk.cyan('(5M Free Starter Tokens)')}`,
         hint: 'https://api.deepseek.com/v1 • deepseek-chat / reasoner',
       },
       {
         value: 'ollama',
-        label: `${c.ink.bold('local ollama')} ${c.dim('· no key needed')}`,
+        label: `${chalk.bold('Local Ollama')} ${chalk.green('(No API Key Needed)')}`,
         hint: 'http://localhost:11434/v1 • runs offline on your machine',
       },
       {
         value: 'lmstudio',
-        label: `${c.ink.bold('lm studio local server')} ${c.dim('· no key needed')}`,
+        label: `${chalk.bold('LM Studio Local Server')} ${chalk.green('(No API Key Needed)')}`,
         hint: 'http://localhost:1234/v1',
       },
       {
         value: 'manual',
-        label: 'enter a custom /v1 base url…',
+        label: 'Enter custom /v1 baseURL manually...',
         hint: 'Any OpenAI-compatible proxy, vLLM, Cerebras, or Together endpoint',
       },
     ],
@@ -705,11 +711,11 @@ async function selectCustomEndpointPreset(
   }
 
   const manualURL = await interactiveInput({
-    message: 'enter a custom base url (http:// or https://)',
+    message: 'Enter custom baseURL (must start with http:// or https://):',
     initialValue: existingBaseURL || 'https://api.groq.com/openai/v1',
     validate: (v) =>
       !v || (!v.trim().startsWith('http://') && !v.trim().startsWith('https://'))
-        ? 'enter a url starting with http:// or https://'
+        ? 'Please enter a valid URL starting with http:// or https://'
         : undefined,
   });
   if (!manualURL) return null;
@@ -740,29 +746,28 @@ async function promptVerifiedApiKey(options: {
   let activeBaseURL = options.baseURL;
 
   while (true) {
-    console.log(`${'  '}${c.dim('get your free api key')} ${c.brandSoft.underline(options.keyUrl)}`);
-    console.log(`${'  '}${c.faint('stored locally only · paste the key and press enter')}`);
-    console.log('');
+    console.log(chalk.white('  Get your free API key here: ') + chalk.bold.underline.cyan(options.keyUrl));
+    console.log(chalk.dim('  (Stored locally on your machine only • paste key & press Enter)\n'));
 
     const rawEntered = await interactiveInput({
-      message: `paste your ${PROVIDER_LABELS[activeProvider]} api key`,
+      message: `Paste your ${PROVIDER_LABELS[activeProvider]} API Key:`,
       placeholder: activeProvider === 'gemini' ? 'AIzaSy...' : activeProvider === 'openrouter' ? 'sk-or-v1-...' : 'gsk_... or sk-...',
       mask: true,
-      validate: (val) => (!val || sanitizeApiKeyInput(val).length < 6 ? 'paste a valid api key' : undefined),
+      validate: (val) => (!val || sanitizeApiKeyInput(val).length < 6 ? 'Please paste a valid API key.' : undefined),
     });
 
     if (!rawEntered) {
       if (options.allowZeroKeyFallback && process.stdin.isTTY) {
         const fallbackPick = await interactiveSelect<'retry' | 'zero_key' | 'cancel'>({
-          message: 'no api key entered · what next?',
+          message: 'No API key entered. What would you like to do?',
           options: [
             {
               value: 'zero_key',
-              label: `${c.ink.bold('continue with free zero-key ai')} ${c.dim('· no key needed')}`,
+              label: `${chalk.hex('#00A3FF').bold('Continue with Free Zero-Key Starter AI')} ${chalk.green('(No Key Needed)')}`,
               hint: 'Start right now without creating any API key (~45s cooldown/reply)',
             },
-            { value: 'retry', label: c.brand('go back and enter an api key') },
-            { value: 'cancel', label: c.dim('exit setup') },
+            { value: 'retry', label: chalk.cyan('Go back and enter an API key') },
+            { value: 'cancel', label: chalk.gray('Exit setup') },
           ],
         });
         if (fallbackPick === 'retry') continue;
@@ -784,28 +789,28 @@ async function promptVerifiedApiKey(options: {
     let modelOverride: string | undefined;
 
     if (detected === 'gemini' && activeProvider !== 'gemini') {
-      console.log(`\n  ${c.brand(g.tick)} ${c.dim('detected google gemini key')} ${c.faint('routing to gemini')}\n`);
+      console.log(chalk.cyan('\n Detected Google Gemini API key (AIza...) — routing cleanly to Google Gemini!\n'));
       activeProvider = 'gemini';
       activeBaseURL = undefined;
       modelOverride = DEFAULT_MODELS.gemini;
     } else if (detected === 'openrouter' && activeProvider !== 'openrouter') {
-      console.log(`\n  ${c.brand(g.tick)} ${c.dim('detected openrouter key')} ${c.faint('routing to openrouter')}\n`);
+      console.log(chalk.cyan('\n Detected OpenRouter API key (sk-or-...) — routing cleanly to OpenRouter!\n'));
       activeProvider = 'openrouter';
       activeBaseURL = 'https://openrouter.ai/api/v1';
       modelOverride = DEFAULT_MODELS.openrouter;
     } else if (detected === 'groq' && (activeProvider !== 'custom' || !activeBaseURL?.includes('groq.com'))) {
-      console.log(`\n  ${c.brand(g.tick)} ${c.dim('detected groq key')} ${c.faint('routing to groq cloud')}\n`);
+      console.log(chalk.cyan('\n Detected Groq API key (gsk_...) — routing cleanly to Groq Cloud!\n'));
       activeProvider = 'custom';
       activeBaseURL = 'https://api.groq.com/openai/v1';
       modelOverride = 'llama-3.3-70b-versatile';
     }
 
-    process.stdout.write(`  ${c.dim('verifying key')}${c.faint(g.ellipsis)}`);
+    process.stdout.write(chalk.cyan('  Verifying API key...'));
     const check = await verifyProviderCredentials(activeProvider, cleanedKey, activeBaseURL);
     process.stdout.write('\r\x1b[2K');
 
     if (check.ok) {
-      console.log(`  ${c.brand(g.tick)} ${c.dim('key verified')}\n`);
+      console.log(chalk.green('  API key verified!\n'));
       return {
         provider: activeProvider,
         apiKey: cleanedKey,
@@ -814,21 +819,21 @@ async function promptVerifiedApiKey(options: {
       };
     }
 
-    console.log(`  ${c.danger(g.cross)} ${c.muted('verification failed')} ${c.dim(check.error || 'invalid api key')}\n`);
+    console.log(chalk.red(`  Verification failed: ${check.error || 'Invalid API key.'}\n`));
     const action = await interactiveSelect<'retry' | 'save_anyway' | 'zero_key' | 'cancel'>({
-      message: 'key check failed · choose the next step',
+      message: 'API key check failed. Choose next step:',
       options: [
-        { value: 'retry', label: c.brand('re-enter a different api key') },
+        { value: 'retry', label: chalk.cyan('Re-enter a different API key') },
         ...(options.allowZeroKeyFallback
           ? [
               {
                 value: 'zero_key' as const,
-                label: c.ink('use free zero-key mode for now'),
+                label: chalk.hex('#00A3FF')('Use Free Zero-Key Mode for now (No Key Needed)'),
               },
             ]
           : []),
-        { value: 'save_anyway', label: c.warn('save the key anyway') },
-        { value: 'cancel', label: c.dim('cancel') },
+        { value: 'save_anyway', label: chalk.yellow('Save key anyway') },
+        { value: 'cancel', label: chalk.gray('Cancel') },
       ],
     });
 
@@ -864,7 +869,7 @@ export async function switchProviderInteractive(
 
   const ollamaModels = await detectLocalOllamaModels(600);
   const choice = await interactiveSelect<'zero_key' | 'gemini' | 'ollama' | 'openrouter' | 'custom'>({
-    message: 'choose a provider',
+    message: 'Choose provider to switch to:',
     initialValue:
       currentConfig.provider === 'custom' && currentConfig.baseURL?.includes('pollinations.ai')
         ? 'zero_key'
@@ -875,27 +880,27 @@ export async function switchProviderInteractive(
     options: [
       {
         value: 'zero_key',
-        label: `${c.ink.bold('free zero-key starter')} ${c.dim('· no key needed')}`,
+        label: `${chalk.bold.hex('#00A3FF')('Free Zero-Key Starter AI')} ${chalk.green('[No Key Needed]')}`,
         hint: 'Built-in public AI (text.pollinations.ai • ~45s cooldown between replies)',
       },
       {
         value: 'gemini',
-        label: `${c.ink.bold('google gemini')} ${c.dim('· 1,500 req/day free')}`,
+        label: `${chalk.bold('Google Gemini')} ${chalk.cyan('(1,500 Req/Day Free Tier)')}`,
         hint: 'Fastest coding speed & 1M context (requires free aistudio.google.com key)',
       },
       {
         value: 'ollama',
-        label: `${c.ink.bold('local ollama')} ${c.brand(ollamaModels.length > 0 ? `· ${ollamaModels.length} model${ollamaModels.length === 1 ? '' : 's'} ready` : '· no key needed')}`,
+        label: `${chalk.bold('Local Ollama')} ${ollamaModels.length > 0 ? chalk.green(`[${ollamaModels.length} local model(s) ready]`) : chalk.green('[No Key Needed]')}`,
         hint: '100% unlimited offline coding via http://localhost:11434/v1',
       },
       {
         value: 'openrouter',
-        label: `${c.ink.bold('openrouter')} ${c.dim('· free router and models')}`,
+        label: `${chalk.bold('OpenRouter')} ${chalk.yellow('(Free Router & Models)')}`,
         hint: 'openrouter/free, Nemotron, Gemma 4 (requires openrouter.ai key)',
       },
       {
         value: 'custom',
-        label: `${c.ink.bold('groq / deepseek / custom url')}`,
+        label: `${chalk.bold('Groq / DeepSeek / Custom URL')}`,
         hint: 'Groq (14,400/day free), DeepSeek, LM Studio, or any OpenAI-compatible URL',
       },
     ],
@@ -936,19 +941,19 @@ export async function switchProviderInteractive(
 
     if (saved && saved.apiKey && !savedIsZeroOrLocal) {
       const useSaved = await interactiveSelect({
-        message: `saved credentials found for ${PROVIDER_LABELS[provider]} · use them?`,
+        message: `Saved credentials found for ${PROVIDER_LABELS[provider]}. Use saved configuration?`,
         options: [
           {
             value: 'yes',
-            label: c.brand(`use saved key and model ${c.muted(`(${saved.model})`)}`),
+            label: chalk.green(`Use saved API key and model (${chalk.bold(saved.model)})`),
           },
           {
             value: 'change_model',
-            label: c.muted('use the saved key, pick another model'),
+            label: chalk.cyan('Use saved API key, but choose a different model'),
           },
           {
             value: 'new_key',
-            label: c.warn('enter a new key and configuration'),
+            label: chalk.yellow('Enter new API key and configuration'),
           },
         ],
       });
@@ -1079,38 +1084,38 @@ export async function promptConfig(
       ? [
           {
             value: 'ollama' as const,
-            label: `${c.ink.bold('local ollama')} ${c.brand(`· ${ollamaModels.length} model${ollamaModels.length === 1 ? '' : 's'} ready`)}`,
+            label: `${chalk.bold.hex('#00A3FF')('Local Ollama')} ${chalk.green(`[Detected ${ollamaModels.length} local model(s) • No Key Needed]`)}`,
             hint: `Ready now offline (${ollamaModels.slice(0, 3).join(', ')}) at localhost:11434`,
           },
         ]
       : []),
     {
       value: 'free_starter',
-      label: `${c.ink.bold('instant free zero-key ai')} ${c.dim('· no key needed')}`,
+      label: `${chalk.bold.hex('#00A3FF')('Instant Free Zero-Key AI')} ${chalk.green('[No API Key Needed]')}`,
       hint: 'Start coding right away with zero sign-up (~45s cooldown between replies; add free Gemini key anytime via /config)',
     },
     {
       value: 'gemini',
-      label: `${c.ink.bold('google gemini')} ${c.dim('· free key · 1,500 req/day')}`,
+      label: `${chalk.bold('Google Gemini')} ${chalk.cyan('[Free Key • 1,500 Req/Day Recommended]')}`,
       hint: 'Fastest coding speed & 1M context (gemini-3.5-flash-lite) • free key at aistudio.google.com/apikey',
     },
     ...(ollamaModels.length === 0
       ? [
           {
             value: 'ollama' as const,
-            label: `${c.ink.bold('local ollama')} ${c.dim('· no key · fully offline')}`,
+            label: `${chalk.bold('Local Ollama')} ${chalk.green('[No Key Needed • 100% Offline]')}`,
             hint: 'Run Qwen Coder / DeepSeek locally with zero API limits at http://localhost:11434/v1',
           },
         ]
       : []),
     {
       value: 'openrouter',
-      label: `${c.ink.bold('openrouter')} ${c.dim('· free key · multi-model router')}`,
+      label: `${chalk.bold('OpenRouter')} ${chalk.yellow('[Needs Free Key • Multi-Model Router]')}`,
       hint: 'openrouter/free, Nemotron, Gemma 4 • get key at openrouter.ai/keys',
     },
     {
       value: 'custom',
-      label: `${c.ink.bold('groq / deepseek / custom endpoint')}`,
+      label: `${chalk.bold('Groq / DeepSeek / Custom Endpoint')}`,
       hint: '1-click setup for Groq (14,400/day free), DeepSeek (5M free tokens), LM Studio, or custom URL',
     },
   ];
@@ -1131,14 +1136,14 @@ export async function promptConfig(
       : 'free_starter';
 
   const choice = await interactiveSelect({
-    message: 'how do you want to run iub cli?',
+    message: 'Select how you want to run IUB CLI:',
     initialValue: defaultInitial,
     options,
   });
 
   if (!choice) {
     if (isFirstTime) {
-      console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')}\n`);
+      console.log(chalk.yellow('Setup cancelled.\n'));
       process.exit(0);
     }
     return existingConfig ?? null;
@@ -1162,7 +1167,7 @@ export async function promptConfig(
     const pickedModel = await selectModelForProvider('custom', existingConfig?.model, baseURL);
     if (!pickedModel) {
       if (isFirstTime) {
-        console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')}\n`);
+        console.log(chalk.yellow('Setup cancelled.\n'));
         process.exit(0);
       }
       return existingConfig ?? null;
@@ -1205,10 +1210,10 @@ export async function promptConfig(
 
   if (!isFirstTime && savedForProvider?.apiKey && !savedIsPlaceholder) {
     const keyChoice = await interactiveSelect<'saved' | 'new'>({
-      message: `saved api key found for ${PROVIDER_LABELS[provider]}`,
+      message: `Saved API key found for ${PROVIDER_LABELS[provider]}.`,
       options: [
-        { value: 'saved', label: c.brand('keep the existing api key') },
-        { value: 'new', label: c.warn('enter a new api key') },
+        { value: 'saved', label: chalk.green('Keep existing API key') },
+        { value: 'new', label: chalk.yellow('Enter a new API key') },
       ],
     });
     if (!keyChoice) {
@@ -1224,7 +1229,7 @@ export async function promptConfig(
     const preset = await selectCustomEndpointPreset(savedForProvider?.baseURL || existingConfig?.baseURL);
     if (!preset) {
       if (isFirstTime) {
-        console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')}\n`);
+        console.log(chalk.yellow('Setup cancelled.\n'));
         process.exit(0);
       }
       return existingConfig ?? null;
@@ -1246,7 +1251,7 @@ export async function promptConfig(
     });
     if (!verified) {
       if (isFirstTime) {
-        console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')}\n`);
+        console.log(chalk.yellow('Setup cancelled.\n'));
         process.exit(0);
       }
       return existingConfig ?? null;
@@ -1272,7 +1277,7 @@ export async function promptConfig(
   const chosenModel = await selectModelForProvider(provider, defaultModelHint, baseURL);
   if (!chosenModel) {
     if (isFirstTime) {
-      console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')}\n`);
+      console.log(chalk.yellow('Setup cancelled.\n'));
       process.exit(0);
     }
     return existingConfig ?? null;
