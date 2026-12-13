@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import chalk from 'chalk';
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
-import { interactiveSelect } from './prompt.js';
+import { interactiveSelect, truncateWithAnsi } from './prompt.js';
 import { getAppVersion } from './config.js';
 import ora, { Ora } from 'ora';
 
@@ -29,52 +29,131 @@ export function renderMarkdown(content: string): string {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared visual language
+// ─────────────────────────────────────────────────────────────────────────────
+
+type BannerMode = 'build' | 'plan';
+
+const PALETTE = {
+  blue: '#00A3FF',
+  gold: '#FFC72C',
+  navy: '#1A237E',
+  deepNavy: '#003087',
+  green: '#00C853',
+  amber: '#FFB300',
+  orange: '#FF9900',
+  red: '#FF3366',
+  cyan: '#00E5FF',
+} as const;
+
+function terminalColumns(): number {
+  const cols = process.stdout.columns;
+  return cols && Number.isFinite(cols) && cols > 0 ? cols : 80;
+}
+
+/** Safe content width: never wider than the terminal, never cramped below 24. */
+function contentWidth(max = 78): number {
+  return Math.max(12, Math.min(terminalColumns() - 2, max));
+}
+
+/** ANSI-aware clip so colours never leak past the right edge. */
+function clip(value: string, maxWidth: number): string {
+  return truncateWithAnsi(value, Math.max(1, maxWidth));
+}
+
+function horizontalRule(
+  width: number,
+  char = '─',
+  paint: (s: string) => string = chalk.hex(PALETTE.blue).dim
+): string {
+  return paint(char.repeat(Math.max(1, width)));
+}
+
+const WORDMARK = [
+  '██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗',
+  '██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║',
+  '██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║',
+  '██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║',
+  '██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║',
+  '╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝',
+];
+
+function printWordmark(): void {
+  const brand = chalk.hex(PALETTE.blue).bold;
+  const gold = chalk.hex(PALETTE.gold).bold;
+  WORDMARK.forEach((line, index) => {
+    const paint = index < 3 ? brand : index < 5 ? gold : chalk.gray;
+    console.log(`  ${paint(line)}`);
+  });
+}
+
 /**
  * Print the stylized dark-themed ASCII banner.
+ * Wide terminals get the full wordmark; narrow ones fall back to a compact lockup.
  */
-export function printBanner(provider?: string, model?: string, workspace?: string): void {
-  const brand = chalk.hex('#00A3FF').bold;
-  const accentGold = chalk.hex('#FFC72C').bold;
+export function printBanner(
+  provider?: string,
+  model?: string,
+  workspace?: string,
+  mode: BannerMode = 'build'
+): void {
+  const cols = terminalColumns();
+  const width = contentWidth(78);
+  const brand = chalk.hex(PALETTE.blue).bold;
+  const gold = chalk.hex(PALETTE.gold).bold;
   const dim = chalk.gray;
+  const versionBadge = chalk.bgHex(PALETTE.deepNavy).white.bold(` IUB CLI v${getAppVersion()} `);
+  const shortVersionBadge = chalk.bgHex(PALETTE.deepNavy).white.bold(` v${getAppVersion()} `);
+  const modeBadge =
+    mode === 'build'
+      ? chalk.bgHex(PALETTE.green).black.bold(' BUILD ')
+      : chalk.bgHex(PALETTE.amber).black.bold(' PLAN ');
 
-  const asciiArt = `
-  ${brand('██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗')}
-  ${brand('██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║')}
-  ${brand('██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║')}
-  ${accentGold('██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║')}
-  ${accentGold('██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║')}
-  ${dim('╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝')}
-  `;
-
-  console.log(asciiArt);
-  console.log(
-    `  ${chalk.bgHex('#003087').white.bold(` IUB CLI v${getAppVersion()} `)} ${chalk.hex('#00A3FF')(
-      'Next-Gen Autonomous BYOK Terminal Coding Agent'
-    )}`
-  );
-  console.log(
-    `  ${dim('Language:')} ${chalk.bold.white('English')}`
-  );
-  console.log(
-    `  ${dim('Developer:')} ${chalk.bold.hex('#00A3FF')('IMZ')}\n`
-  );
-
-  if (provider && model) {
-    console.log(
-      `  ${dim('Provider:')} ${chalk.bold.cyan(provider)}  ` +
-        `${dim('Model:')} ${chalk.bold.green(model)}  ` +
-        `${dim('Workspace:')} ${chalk.gray(workspace || process.cwd())}`
-    );
+  console.log('');
+  if (cols >= 62) {
+    printWordmark();
+    console.log('');
+    const tagline =
+      cols >= 76
+        ? 'Next-Gen Autonomous BYOK Terminal Coding Agent'
+        : 'Autonomous BYOK Coding Agent';
+    console.log(`  ${versionBadge} ${chalk.hex(PALETTE.blue)(tagline)} ${modeBadge}`);
+  } else if (cols >= 40) {
+    console.log(`  ${brand('IUB')} ${gold('CLI')}  ${shortVersionBadge} ${modeBadge}`);
+    console.log(`  ${chalk.hex(PALETTE.blue)('Autonomous BYOK coding agent')}`);
+  } else {
+    console.log(`  ${brand('IUB')} ${gold('CLI')} ${dim(`v${getAppVersion()}`)}`);
   }
+
   console.log(
-    `  ${dim('Commands:')} ${chalk.yellow('/mode')} ${dim('•')} ` +
-      `${chalk.yellow('/agent')} ${dim('•')} ` +
-      `${chalk.yellow('/doctor')} ${dim('•')} ` +
-      `${chalk.yellow('/stats')} ${dim('•')} ` +
-      `${chalk.yellow('/limits')} ${dim('•')} ` +
-      `${chalk.yellow('/help')} ${dim('•')} ${chalk.yellow('/exit')}`
+    `  ${dim('Developer:')} ${chalk.bold.hex(PALETTE.blue)('IMZ')}   ` +
+      `${dim('Language:')} ${chalk.bold.white('English')}`
   );
-  console.log(dim('─'.repeat(78)));
+
+  const labelWidth = 11;
+  const row = (label: string, value: string, paint: (s: string) => string) => {
+    const max = Math.max(8, width - labelWidth - 3);
+    console.log(`  ${dim(label.padEnd(labelWidth))}${paint(clip(value, max))}`);
+  };
+
+  if (provider) row('Provider:', provider, chalk.bold.cyan);
+  if (model) row('Model:', model, chalk.bold.hex(PALETTE.blue));
+  row('Workspace:', workspace || process.cwd(), chalk.gray);
+
+  const commandSets = [
+    ['/mode', '/agent', '/peers', '/doctor', '/stats', '/limits', '/help', '/exit'],
+    ['/mode', '/agent', '/doctor', '/stats', '/help', '/exit'],
+    ['/mode', '/agent', '/help', '/exit'],
+    ['/help'],
+  ];
+  const commands =
+    commandSets.find((set) => set.join(' • ').length + 13 <= width) || commandSets[commandSets.length - 1];
+  console.log(
+    `  ${dim('Commands:')} ` +
+      commands.map((command) => chalk.hex(PALETTE.gold).bold(command)).join(dim(' • '))
+  );
+  console.log(horizontalRule(width));
 }
 
 /**
@@ -82,87 +161,108 @@ export function printBanner(provider?: string, model?: string, workspace?: strin
  */
 export function renderStatusBar(mode: 'build' | 'plan', model: string, provider?: string): void {
   const isBuild = mode === 'build';
+  const width = contentWidth(78);
   const modeBadge = isBuild
-    ? chalk.bgHex('#00C853').black.bold(' BUILD MODE ')
-    : chalk.bgHex('#FFB300').black.bold(' PLAN MODE ');
+    ? chalk.bgHex(PALETTE.green).black.bold(' BUILD MODE ')
+    : chalk.bgHex(PALETTE.amber).black.bold(' PLAN MODE ');
 
   const modeText = isBuild
     ? chalk.green.bold('Autonomous Coder')
     : chalk.yellow.bold('Architect (Read-Only)');
 
-  const modelBadge = chalk.bgHex('#1A237E').white.bold(` ${model} `);
-  const cascadeBadge = chalk.bgHex('#002B5C').hex('#00A3FF').bold(' Auto-Cascade Active ');
-  const helpHint = chalk.dim('• /mode • /agent • /limits • /help');
+  const modelLabel = provider ? `${provider} / ${model}` : model;
+  const modelBadge = chalk.bgHex(PALETTE.navy).white.bold(
+    ` ${clip(modelLabel, Math.max(8, width - 46))} `
+  );
+  const cascadeBadge = chalk.bgHex('#002B5C').hex(PALETTE.blue).bold(' Auto-Cascade Active ');
 
-  console.log(`\n${modeBadge} ${modeText}  ${modelBadge}  ${cascadeBadge}  ${helpHint}`);
+  console.log(`\n${clip(`${modeBadge} ${modeText}  ${modelBadge}  ${cascadeBadge}`, width)}`);
+  console.log(chalk.dim('  /mode • /agent • /limits • /help'));
+}
+
+/**
+ * Shared responsive notice panel: coloured rule, badge title, clipped rows.
+ */
+function printNoticePanel(options: {
+  tone: 'blue' | 'amber' | 'green' | 'red';
+  title: string;
+  rows: string[];
+  width?: number;
+}): void {
+  const width = options.width ?? contentWidth(74);
+  const toneColor = {
+    blue: chalk.hex(PALETTE.blue),
+    amber: chalk.hex(PALETTE.orange),
+    green: chalk.hex(PALETTE.green),
+    red: chalk.hex(PALETTE.red),
+  }[options.tone];
+  const rule = toneColor('─'.repeat(width));
+  process.stdout.write('\r\x1b[2K\n');
+  console.log(rule);
+  console.log(clip(options.title, width));
+  for (const row of options.rows) {
+    console.log(clip(row, width));
+  }
+  console.log(rule + '\n');
 }
 
 /**
  * Render sleek auto-cascade notification when a model token limit is reached.
  */
 export function renderCascadeNotice(fromModel: string, toModel: string, reason: string): void {
-  const cols = process.stdout.columns || 80;
-  const width = Math.max(36, Math.min(cols - 4, 70));
-  const border = chalk.hex('#FF9900')('─'.repeat(width));
-  process.stdout.write('\r\x1b[2K\n');
-  console.log(border);
-  console.log(
-    chalk.bgHex('#FF9900').black.bold(' AUTO-CASCADE ACTIVATED ') +
+  printNoticePanel({
+    tone: 'amber',
+    title:
+      chalk.bgHex(PALETTE.orange).black.bold(' AUTO-CASCADE ACTIVATED ') +
       ' ' +
-      chalk.white.bold(`Token / Rate limit reached on: ${chalk.yellow(fromModel)}`)
-  );
-  console.log(
-    chalk.hex('#00A3FF').bold('Seamlessly continuing with: ') +
-      chalk.bold.cyan(toModel) +
-      chalk.gray(` (${reason})`)
-  );
-  console.log(chalk.gray('Your task and conversation continue without any loss of context.'));
-  console.log(border + '\n');
+      chalk.white.bold('Token / rate limit reached'),
+    rows: [
+      chalk.gray('From: ') +
+        chalk.yellow(fromModel) +
+        chalk.gray('  →  ') +
+        chalk.hex(PALETTE.blue).bold('To: ') +
+        chalk.bold.cyan(toModel),
+      chalk.gray(`Reason: ${reason}`),
+      chalk.gray('Your task and conversation continue without any loss of context.'),
+    ],
+  });
 }
 
 /**
  * Render sleek auto-exploration notice when a working model with free tokens is discovered.
  */
 export function renderModelExplorationNotice(model: string, provider: string, testedCount: number): void {
-  const cols = process.stdout.columns || 80;
-  const width = Math.max(36, Math.min(cols - 4, 70));
-  const border = chalk.hex('#00A3FF')('═'.repeat(width));
-  process.stdout.write('\r\x1b[2K\n');
-  console.log(border);
-  console.log(
-    chalk.bgHex('#002B5C').hex('#00A3FF').bold(' MODEL EXPLORER: FREE TOKENS DISCOVERED ') +
+  printNoticePanel({
+    tone: 'blue',
+    title:
+      chalk.bgHex('#002B5C').hex(PALETTE.blue).bold(' MODEL EXPLORER ') +
       ' ' +
-      chalk.white.bold(`Scanned ${testedCount} model(s)`)
-  );
-  console.log(
-    chalk.green.bold('Selected Active Model: ') +
-      chalk.bold.cyan(model) +
-      chalk.gray(` [${provider.toUpperCase()}]`)
-  );
-  console.log(chalk.gray('Active free tokens verified. Seamlessly continuing your coding task...'));
-  console.log(border + '\n');
+      chalk.white.bold(`Free tokens discovered · scanned ${testedCount} model(s)`),
+    rows: [
+      chalk.green.bold('Selected active model: ') +
+        chalk.bold.cyan(model) +
+        chalk.gray(` [${provider.toUpperCase()}]`),
+      chalk.gray('Active free tokens verified. Seamlessly continuing your coding task...'),
+    ],
+  });
 }
 
 /**
  * Render Never-Stop rolling rate limit cooldown banner.
  */
 export function renderRollingRateLimitNotice(model: string, seconds: number, reason?: string): void {
-  const cols = process.stdout.columns || 80;
-  const width = Math.max(36, Math.min(cols - 4, 70));
-  const border = chalk.hex('#3B82F6')('─'.repeat(width));
-  process.stdout.write('\r\x1b[2K\n');
-  console.log(border);
-  console.log(
-    chalk.bgHex('#1E40AF').white.bold(' ROLLING RATE LIMIT COOLDOWN (NEVER-STOP) ') +
+  printNoticePanel({
+    tone: 'blue',
+    title:
+      chalk.bgHex('#1E40AF').white.bold(' ROLLING RATE LIMIT COOLDOWN ') +
       ' ' +
-      chalk.white.bold(`[${chalk.yellow(model)}]`)
-  );
-  console.log(
-    chalk.cyan.bold(`Auto-cooling down for ${seconds}s before automatic retry...`) +
-      chalk.gray(reason ? ` (${reason})` : '')
-  );
-  console.log(chalk.gray('IUB CLI will automatically resume. Press Esc to abort.'));
-  console.log(border + '\n');
+      chalk.white.bold(`[${chalk.yellow(model)}]`),
+    rows: [
+      chalk.cyan.bold(`Auto-cooling down for ${seconds}s before automatic retry...`) +
+        chalk.gray(reason ? ` (${reason})` : ''),
+      chalk.gray('IUB CLI will automatically resume. Press Esc to abort.'),
+    ],
+  });
 }
 
 /**
@@ -198,32 +298,40 @@ export async function askToolConfirmation(
  * Render tool call badge.
  */
 export function renderToolCall(toolName: string, args: Record<string, any>): void {
-  const badge = chalk.bgHex('#0047AB').white.bold(`  TOOL: ${toolName} `);
+  const width = contentWidth(78);
+  const badge = chalk.bgHex('#0047AB').white.bold(`  TOOL · ${toolName} `);
+  const detail = (label: string, value: string, paint: (s: string) => string = chalk.cyan) => {
+    const max = Math.max(8, width - label.length - 3);
+    console.log(`${chalk.gray(label)}${paint(clip(value, max))}`);
+  };
+
   console.log(`\n${badge}`);
   if (toolName === 'write_file') {
-    console.log(chalk.gray(`Path: `) + chalk.cyan(args.filePath));
+    detail('Path: ', args.filePath);
     const lines = typeof args.content === 'string' ? args.content.split('\n').length : 0;
-    console.log(chalk.gray(`Lines: `) + chalk.yellow(`${lines} lines`));
+    detail('Lines: ', `${lines} lines`, chalk.yellow);
   } else if (toolName === 'edit_file') {
-    console.log(chalk.gray(`Editing: `) + chalk.cyan(args.filePath));
+    detail('Editing: ', args.filePath);
   } else if (toolName === 'run_command') {
-    console.log(chalk.gray(`Command: `) + chalk.magenta.bold(args.command));
+    detail('Command: ', args.command, chalk.magenta.bold);
   } else if (toolName === 'read_file') {
-    console.log(chalk.gray(`Reading: `) + chalk.cyan(args.filePath));
+    detail('Reading: ', args.filePath);
   } else if (toolName === 'list_files') {
-    console.log(chalk.gray(`Directory: `) + chalk.cyan(args.dirPath || '.'));
+    detail('Directory: ', args.dirPath || '.');
   } else if (toolName === 'grep_search') {
-    console.log(chalk.gray(`Searching for: `) + chalk.cyan.bold(args.query) + (args.filePattern ? chalk.gray(` in ${args.filePattern}`) : ''));
+    detail('Searching for: ', args.query, chalk.cyan.bold);
+    if (args.filePattern) detail('In: ', args.filePattern, chalk.gray);
   } else if (toolName === 'find_files') {
-    console.log(chalk.gray(`Pattern: `) + chalk.cyan.bold(args.pattern));
+    detail('Pattern: ', args.pattern, chalk.cyan.bold);
   } else if (toolName === 'fetch_url') {
-    console.log(chalk.gray(`Fetching URL: `) + chalk.cyan.bold(args.url));
+    detail('Fetching URL: ', args.url, chalk.cyan.bold);
   } else if (toolName === 'web_search') {
-    console.log(chalk.gray(`Searching web: `) + chalk.cyan.bold(args.query));
+    detail('Searching web: ', args.query, chalk.cyan.bold);
   } else if (toolName === 'peer_call_tool') {
-    console.log(chalk.gray(`Peer: `) + chalk.cyan.bold(args.peer) + chalk.gray(` • Tool: `) + chalk.yellow(args.tool));
+    detail('Peer: ', args.peer, chalk.cyan.bold);
+    detail('Tool: ', args.tool, chalk.yellow);
   } else if (toolName === 'peer_send_message') {
-    console.log(chalk.gray(`Peer: `) + chalk.cyan.bold(args.peer));
+    detail('Peer: ', args.peer, chalk.cyan.bold);
   }
 }
 
@@ -231,13 +339,23 @@ export function renderToolCall(toolName: string, args: Record<string, any>): voi
  * Render tool completion result.
  */
 export function renderToolResult(toolName: string, result: string, isError = false): void {
+  const width = contentWidth(78);
+  const body = result.trimEnd();
+  const lines = body.length > 0 ? body.split(/\r?\n/) : ['(no output)'];
+  const maxLines = isError ? 10 : 8;
+  const shown = lines.slice(0, maxLines).map((line) => clip(line, width - 2));
+
   if (isError) {
-    console.log(chalk.red(`[${toolName} error]: ${result.trim()}`));
+    console.log(chalk.red.bold(`[${toolName} error]`));
+    for (const line of shown) console.log(chalk.red(`  ${line}`));
   } else {
-    // Truncate overly long result previews in UI
-    const preview = result.length > 300 ? result.slice(0, 300) + '...\n' + chalk.dim(`(truncated ${result.length} chars)`) : result;
-    console.log(chalk.green(`[${toolName} completed]:`));
-    console.log(chalk.dim(preview.trim()));
+    console.log(`${chalk.green.bold('✔')} ${chalk.green(`[${toolName} completed]`)}`);
+    for (const line of shown) console.log(chalk.dim(`  ${line}`));
+  }
+
+  const hidden = lines.length - shown.length;
+  if (hidden > 0) {
+    console.log(chalk.dim(`  … ${hidden} more line${hidden === 1 ? '' : 's'}`));
   }
 }
 
@@ -258,20 +376,22 @@ export function createSpinner(text: string): Ora {
  * Render Antigravity-style Priority Task Banner
  */
 export function renderPriorityTaskBanner(task: string, model: string, mode: 'build' | 'plan'): void {
-  const border = chalk.hex('#00A3FF')('═'.repeat(78));
-  console.log('\n' + border);
-  console.log(
-    chalk.bgHex('#00A3FF').black.bold(' [PRIORITY TASK DISPATCH] ') +
+  printNoticePanel({
+    tone: 'blue',
+    width: contentWidth(78),
+    title:
+      chalk.bgHex(PALETTE.blue).black.bold(' PRIORITY TASK DISPATCH ') +
       ' ' +
-      chalk.white.bold('Executing specific priority task first (Antigravity mode)')
-  );
-  console.log(
-    `  ${chalk.gray('Selected Model:')} ${chalk.bold.hex('#00A3FF')(model)}  ` +
-      `${chalk.gray('Mode:')} ${mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')}  ` +
-      `${chalk.gray('(Press')} ${chalk.yellow.bold('Esc')} ${chalk.gray('anytime to stop)')}`
-  );
-  console.log(`  ${chalk.gray('Task:')} ${chalk.cyan.bold(task)}`);
-  console.log(border + '\n');
+      chalk.white.bold('Executing this task first'),
+    rows: [
+      chalk.gray('Model: ') +
+        chalk.bold.hex(PALETTE.blue)(model) +
+        chalk.gray('  ·  Mode: ') +
+        (mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')) +
+        chalk.gray('  ·  Esc stops execution'),
+      chalk.gray('Task: ') + chalk.cyan.bold(task),
+    ],
+  });
 }
 
 /**
@@ -280,11 +400,11 @@ export function renderPriorityTaskBanner(task: string, model: string, mode: 'bui
 export function renderInterruptedNotice(): void {
   console.log(
     '\n' +
-      chalk.bgHex('#FF3366').white.bold('  EXECUTION STOPPED ') +
+      chalk.bgHex(PALETTE.red).white.bold('  EXECUTION STOPPED ') +
       ' ' +
-      chalk.yellow.bold('Model stopped working by user (Escape key pressed).') +
+      chalk.yellow.bold('Stopped by user (Escape key pressed).') +
       '\n' +
-      chalk.gray('Processes terminated cleanly. Returned to IUB CLI prompt.\n')
+      chalk.gray('Processes terminated cleanly. Returned to the IUB CLI prompt.\n')
   );
 }
 
@@ -292,21 +412,48 @@ export function renderInterruptedNotice(): void {
  * Render system diagnostic report (OpenCode /doctor style)
  */
 export function renderDoctorReport(checks: { name: string; status: 'ok' | 'warn' | 'error'; detail: string }[]): void {
-  const border = chalk.hex('#00A3FF')('═'.repeat(74));
-  console.log('\n' + border);
-  console.log(chalk.bgHex('#003087').white.bold(' IUB CLI SYSTEM DOCTOR (SYSTEM HEALTH REPORT) '));
-  console.log(chalk.gray('Comprehensive diagnostic check of your agent environment:\n'));
+  const width = contentWidth(82);
+  const passed = checks.filter((check) => check.status === 'ok').length;
+  const warnings = checks.filter((check) => check.status === 'warn').length;
+  const failed = checks.filter((check) => check.status === 'error').length;
 
-  for (const c of checks) {
-    const symbol =
-      c.status === 'ok'
-        ? chalk.green.bold('  [PASS]')
-        : c.status === 'warn'
-        ? chalk.yellow.bold('   [WARN]')
-        : chalk.red.bold('  [FAIL]');
-    console.log(`${symbol} ${chalk.white.bold(c.name)}: ${chalk.gray(c.detail)}`);
+  console.log('\n' + horizontalRule(width, '═'));
+  console.log(
+    clip(
+      chalk.bgHex(PALETTE.deepNavy).white.bold(' IUB CLI SYSTEM DOCTOR ') +
+        (width >= 60 ? ' ' + chalk.dim('environment health report') : ''),
+      width
+    )
+  );
+  const summary = [
+    chalk.green.bold(`${passed} passed`),
+    warnings > 0 ? chalk.yellow.bold(`${warnings} warning${warnings === 1 ? '' : 's'}`) : '',
+    failed > 0 ? chalk.red.bold(`${failed} failed`) : '',
+  ]
+    .filter(Boolean)
+    .join(chalk.dim('  ·  '));
+  console.log(`  ${summary}\n`);
+
+  const nameWidth = Math.min(26, Math.max(16, ...checks.map((check) => check.name.length)));
+  const detailWidth = Math.max(12, width - nameWidth - 10);
+  for (const check of checks) {
+    const tag =
+      check.status === 'ok'
+        ? chalk.bgHex(PALETTE.green).black.bold(' PASS ')
+        : check.status === 'warn'
+          ? chalk.bgHex(PALETTE.amber).black.bold(' WARN ')
+          : chalk.bgHex(PALETTE.red).white.bold(' FAIL ');
+    if (width < 60) {
+      // Narrow terminals: keep the full detail readable on its own line.
+      console.log(`  ${tag} ${chalk.white.bold(check.name)}`);
+      console.log(chalk.gray(`         ${clip(check.detail, Math.max(12, width - 10))}`));
+    } else {
+      console.log(
+        `  ${tag} ${chalk.white.bold(check.name.padEnd(nameWidth))} ${chalk.gray(clip(check.detail, detailWidth))}`
+      );
+    }
   }
-  console.log(border + '\n');
+  console.log(horizontalRule(width, '═') + '\n');
 }
 
 /**
@@ -323,97 +470,204 @@ export function renderSessionStats(stats: {
   estimatedCostSavedUsd: number;
   filesTouched: number;
 }): void {
-  const border = chalk.hex('#00A3FF')('─'.repeat(70));
-  console.log('\n' + border);
-  console.log(chalk.bgHex('#1A237E').white.bold(' LIVE SESSION INTELLIGENCE & SAVINGS (OpenCode Style) '));
-  console.log(chalk.dim('─'.repeat(70)));
-  console.log(`  ${chalk.gray('Active Provider:')}    ${chalk.bold.cyan(stats.provider)}`);
-  console.log(`  ${chalk.gray('Selected Model:')}     ${chalk.bold.green(stats.model)}`);
-  console.log(`  ${chalk.gray('Current Mode:')}       ${stats.mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')}`);
-  console.log(`  ${chalk.gray('Total LLM Calls:')}    ${chalk.bold.yellow(stats.totalRequests)} calls`);
-  console.log(`  ${chalk.gray('Total Tokens Used:')}  ${chalk.bold.white(stats.totalTokens.toLocaleString())} tokens ${chalk.dim(`(Prompt: ${stats.promptTokens.toLocaleString()} • Completion: ${stats.completionTokens.toLocaleString()})`)}`);
-  console.log(`  ${chalk.gray('Estimated Savings:')}  ${chalk.bold.hex('#00A3FF')(`$${stats.estimatedCostSavedUsd.toFixed(3)} USD`)} ${chalk.dim('(vs commercial GPT-4 / Opus)')}`);
-  console.log(`  ${chalk.gray('Files Touched:')}      ${chalk.bold.cyan(stats.filesTouched)} file(s)`);
-  console.log(border + '\n');
+  const width = contentWidth(74);
+  const label = (text: string) => chalk.gray(text.padEnd(20));
+  const line = (text: string) => console.log(clip(`  ${text}`, width));
+
+  console.log('\n' + horizontalRule(width));
+  console.log(
+    clip(
+      chalk.bgHex(PALETTE.navy).white.bold(' LIVE SESSION INTELLIGENCE ') +
+        (width >= 60 ? ' ' + chalk.dim('tokens · calls · savings') : ''),
+      width
+    )
+  );
+  console.log(horizontalRule(width) + '\n');
+  line(`${label('Active provider:')}${chalk.bold.cyan(stats.provider)}`);
+  line(`${label('Selected model:')}${chalk.bold.green(stats.model)}`);
+  line(
+    `${label('Current mode:')}${
+      stats.mode === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')
+    }`
+  );
+  line(`${label('Total LLM calls:')}${chalk.bold.yellow(stats.totalRequests)} calls`);
+  const tokenDetail =
+    width >= 80
+      ? chalk.dim(
+          ` (prompt ${stats.promptTokens.toLocaleString()} · completion ${stats.completionTokens.toLocaleString()})`
+        )
+      : '';
+  line(
+    `${label('Total tokens:')}${chalk.bold.white(stats.totalTokens.toLocaleString())} tokens${tokenDetail}`
+  );
+  line(
+    `${label('Estimated savings:')}${chalk.bold.hex(PALETTE.blue)(`$${stats.estimatedCostSavedUsd.toFixed(3)} USD`)}` +
+      (width >= 60 ? chalk.dim(' vs commercial frontier models') : '')
+  );
+  line(`${label('Files touched:')}${chalk.bold.cyan(stats.filesTouched)} file(s)`);
+  console.log(horizontalRule(width) + '\n');
 }
 
 /**
  * Show a styled help manual.
  */
 export function showHelp(): void {
-  console.log('\n' + chalk.bold.hex('#00A3FF')('IUB CLI Help & Usage Guide'));
-  console.log(chalk.dim('─'.repeat(70)));
-  console.log(`${chalk.yellow.bold('Agent Modes (OpenCode Style):')}`);
-  console.log(`  ${chalk.green.bold('BUILD Mode')}   - Autonomous full-stack coder. Can create/edit files & run terminal commands.`);
-  console.log(`  ${chalk.yellow.bold('PLAN Mode')}    - Senior Architect. Read-only codebase investigation & step-by-step planning.`);
-  console.log(`\n${chalk.yellow.bold('Slash Commands in Chat (OpenCode & Antigravity Style):')}`);
-  console.log(`  ${chalk.cyan('/explore')}      - Explore all models and auto-select the model with active free tokens (alias: /find-model, /scan)`);
-  console.log(`  ${chalk.cyan('/image')}        - Paste screenshot from system clipboard or stage an image (alias: /screenshot, /pic)`);
-  console.log(`  ${chalk.cyan('/task <query>')} - Push and execute a specific task first with priority (like Antigravity)`);
-  console.log(`  ${chalk.cyan('/urgent <q>')}   - Alias for priority task dispatch (also supports "urgent: <task>")`);
-  console.log(`  ${chalk.cyan('/mode')}        - Toggle or select between BUILD mode and PLAN mode`);
-  console.log(`  ${chalk.cyan('/plan')}        - Switch instantly to PLAN mode (architectural read-only)`);
-  console.log(`  ${chalk.cyan('/build')}       - Switch instantly to BUILD mode (autonomous coding & execution)`);
-  console.log(`  ${chalk.cyan('/agent')}       - OpenCode AI agent & model selector (Free, Zen Roster, Gemini, DeepSeek, HY4, GLM, Groq)`);
-  console.log(`  ${chalk.cyan('/model [name]')} - Switch model anytime (alias: /m, /models) or press ${chalk.yellow.bold('Tab')} in prompt`);
-  console.log(`  ${chalk.cyan('/provider')}    - Switch AI provider (Gemini, OpenRouter, Custom)`);
-  console.log(`  ${chalk.cyan('/doctor')}      - Run automated environment & configuration diagnostic health check`);
-  console.log(`  ${chalk.cyan('/stats')}       - View live session tokens, LLM calls, and estimated dollar savings`);
-  console.log(`  ${chalk.cyan('/diff')}        - Show files modified or created in this session`);
-  console.log(`  ${chalk.cyan('/undo')}        - Revert the most recent file change made by agent`);
-  console.log(`  ${chalk.cyan('/git')}         - View git branch, modified files, and recent commits`);
-  console.log(`  ${chalk.cyan('/tree')}        - View elegant Unicode directory tree of workspace`);
-  console.log(`  ${chalk.cyan('/detect')}      - View detected project stack, package manager & scripts`);
-  console.log(`  ${chalk.cyan('/compact')}     - Compact conversation history to free context window`);
-  console.log(`  ${chalk.cyan('/session')}     - View active session status, files touched & memory`);
-  console.log(`  ${chalk.cyan('/peers')}       - View connected cross-instance mesh peers (e.g. backend, frontend)`);
-  console.log(`  ${chalk.cyan('/role')}        - View or change instance role (/role frontend, /role backend)`);
-  console.log(`  ${chalk.cyan('/send')}        - Send direct message to a peer (/send backend <message>)`);
-  console.log(`  ${chalk.cyan('/limits')}      - View complete token limits, context windows & rate limits for all models (alias: /limit, /tokens)`);
-  console.log(`  ${chalk.cyan('/renewal')}     - Display live token renewal countdown timer and reset schedules (alias: /countdown)`);
-  console.log(`  ${chalk.cyan('/guide')}       - Direct free API links & models guide (Free API Guide)`);
-  console.log(`  ${chalk.cyan('/config')}      - Full interactive configuration wizard`);
-  console.log(`  ${chalk.cyan('/about')}       - View developer information, GitHub account & project details`);
-  console.log(`  ${chalk.cyan('/clear')}       - Clear conversation history / reset memory`);
-  console.log(`  ${chalk.cyan('/exit')}        - Exit IUB CLI session`);
-  console.log(`\n${chalk.yellow.bold('OpenCode & Antigravity Interactive Input Controls:')}`);
-  console.log(`  • ${chalk.green.bold('Screenshot / Image')}: Run ${chalk.cyan('/image')} to paste from clipboard, or mention ${chalk.cyan('@screenshot.png')} / drag-drop an image.`);
-  console.log(`  • ${chalk.green.bold('Pasting Safety')}  : Bracketed paste protection enabled! Pasting code, JSON or multi-line logs`);
-  console.log(`                     ${chalk.dim('never auto-submits. It captures cleanly and waits for your Enter key.')}`);
-  console.log(`  • ${chalk.green.bold('@ Mentions')}     : Type ${chalk.cyan('@path/to/file')} (e.g. ${chalk.cyan('@package.json')}) or ${chalk.cyan('@dir/')} to auto-ingest.`);
-  console.log(`  • ${chalk.green.bold('Web Ingestion')}  : Include any ${chalk.cyan('https://...')} link to auto-fetch documentation or APIs.`);
-  console.log(`  • ${chalk.green.bold('Shift + Enter')}  : Insert a new line (${chalk.cyan('Alt+Enter')} or ${chalk.cyan('Ctrl+J')}) for multiline writing.`);
-  console.log(`  • ${chalk.green.bold('Enter')}          : Submit your prompt to the active AI agent.`);
-  console.log(`  • ${chalk.green.bold('Escape')}         : Clear input buffer while typing; stops agent immediately while running.`);
+  const width = contentWidth(74);
 
-  console.log(`\n${chalk.yellow.bold('Autonomous Tool Capabilities (12 Built-in Tools):')}`);
-  console.log(`  1. ${chalk.bold('list_files')}   - Lists workspace files (ignoring node_modules, .git)`);
-  console.log(`  2. ${chalk.bold('read_file')}    - Reads contents of any file in workspace`);
-  console.log(`  3. ${chalk.bold('write_file')}   - Creates directories and writes new files (BUILD mode)`);
-  console.log(`  4. ${chalk.bold('edit_file')}    - Surgically replaces code blocks in existing files (BUILD mode)`);
-  console.log(`  5. ${chalk.bold('run_command')}  - Runs commands sequentially one by one (BUILD mode)`);
-  console.log(`  6. ${chalk.bold('grep_search')}  - Fast text/regex search across workspace files`);
-  console.log(`  7. ${chalk.bold('find_files')}   - Finds files by wildcard patterns (e.g. "*.json")`);
-  console.log(`  8. ${chalk.bold('fetch_url')}    - Fetches web/API documentation directly`);
-  console.log(`  9. ${chalk.bold('web_search')}   - Autonomous web search for docs, APIs & solutions`);
-  console.log(`  10. ${chalk.bold('list_peers')}  - Discovers connected peer instances across the mesh`);
-  console.log(`  11. ${chalk.bold('peer_call_tool')} - Triggers tools on peer instances across workspaces safely`);
-  console.log(`  12. ${chalk.bold('peer_send_message')} - Sends structured messages/contracts to peer instances`);
+  /** Wrap a description under a styled label, preserving alignment. */
+  const wrapped = (prefixPlain: string, prefixStyled: string, text: string) => {
+    const indent = ' '.repeat(prefixPlain.length);
+    const max = Math.max(16, width - prefixPlain.length);
+    const rows: string[] = [];
+    let current = '';
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (candidate.length <= max) {
+        current = candidate;
+      } else {
+        if (current) rows.push(current);
+        current = word;
+      }
+    }
+    if (current) rows.push(current);
+    rows.forEach((row, index) => {
+      console.log(`${index === 0 ? prefixStyled : indent}${chalk.gray(row)}`);
+    });
+  };
 
-  console.log(`\n${chalk.yellow.bold('Example Prompts (English):')}`);
-  console.log(`  • ${chalk.green('Build:')}    "Build a full-stack Next.js portfolio website"`);
-  console.log(`  • ${chalk.green('API:')}      "Create an Express REST API with JWT authentication"`);
-  console.log(`  • ${chalk.green('UI:')}       "Create a responsive React counter component"`);
-  console.log(`\n  ${chalk.gray('Lead Developer & Creator:')} ${chalk.hex('#00A3FF').bold('IMZ')} ${chalk.dim('(https://github.com/Ifaz2611)')}`);
-  console.log(chalk.dim('─'.repeat(70)) + '\n');
+  const section = (title: string) => console.log(`\n${chalk.bold.hex(PALETTE.gold)(title)}`);
+
+  console.log(
+    '\n' +
+      clip(
+        chalk.bgHex(PALETTE.deepNavy).white.bold(' IUB CLI HELP ') +
+          ' ' +
+          chalk.dim(`v${getAppVersion()} · everything this terminal can do`),
+        width
+      )
+  );
+  console.log(horizontalRule(width));
+
+  section('AGENT MODES');
+  wrapped(
+    `  ${'BUILD Mode'.padEnd(12)}`,
+    `  ${chalk.green.bold('BUILD Mode'.padEnd(12))}`,
+    'Autonomous full-stack coder. Creates and edits files and runs terminal commands.'
+  );
+  wrapped(
+    `  ${'PLAN Mode'.padEnd(12)}`,
+    `  ${chalk.yellow.bold('PLAN Mode'.padEnd(12))}`,
+    'Senior architect. Read-only codebase investigation and step-by-step planning.'
+  );
+
+  section('SLASH COMMANDS');
+  const commands: Array<[string, string]> = [
+    ['/explore', 'Explore all models and auto-select one with active free tokens (aliases: /find-model, /scan).'],
+    ['/image', 'Paste a screenshot from the clipboard or stage an image (aliases: /screenshot, /pic).'],
+    ['/task <query>', 'Push and execute a specific task first with priority.'],
+    ['/urgent <query>', 'Alias for priority task dispatch (also supports "urgent: <task>").'],
+    ['/mode', 'Toggle or select between BUILD mode and PLAN mode.'],
+    ['/plan', 'Switch instantly to PLAN mode (architectural read-only).'],
+    ['/build', 'Switch instantly to BUILD mode (autonomous coding and execution).'],
+    ['/agent', 'AI agent and model selector: free, Zen roster, Gemini, DeepSeek, HY4, GLM, Groq.'],
+    ['/model [name]', 'Switch model anytime (aliases: /m, /models) or press Tab in the prompt.'],
+    ['/provider', 'Switch AI provider (Gemini, OpenRouter, Custom).'],
+    ['/doctor', 'Run an automated environment and configuration diagnostic health check.'],
+    ['/stats', 'View live session tokens, LLM calls, and estimated dollar savings.'],
+    ['/diff', 'Show files modified or created in this session.'],
+    ['/undo', 'Revert the most recent file change made by the agent.'],
+    ['/git', 'View the git branch, modified files, and recent commits.'],
+    ['/tree', 'View a Unicode directory tree of the workspace.'],
+    ['/detect', 'View the detected project stack, package manager, and scripts.'],
+    ['/compact', 'Compact conversation history to free context window.'],
+    ['/session', 'View active session status, files touched, and memory.'],
+    ['/peers', 'View connected cross-instance mesh peers (for example backend, frontend).'],
+    ['/role', 'View or change the instance role (/role frontend, /role backend).'],
+    ['/send', 'Send a direct message to a peer (/send backend <message>).'],
+    ['/limits', 'View context windows and rate limits for all models (aliases: /limit, /tokens).'],
+    ['/renewal', 'Display the token renewal countdown and reset schedule (alias: /countdown).'],
+    ['/guide', 'Open the free API keys and models guide.'],
+    ['/config', 'Open the full interactive configuration wizard.'],
+    ['/about', 'View developer information, GitHub account, and project details.'],
+    ['/clear', 'Clear conversation history and reset memory.'],
+    ['/exit', 'Exit the IUB CLI session.'],
+  ];
+  const commandWidth = Math.min(20, Math.max(...commands.map(([command]) => command.length)) + 1);
+  for (const [command, description] of commands) {
+    wrapped(
+      `  ${command.padEnd(commandWidth)} `,
+      `  ${chalk.cyan(command.padEnd(commandWidth))} `,
+      description
+    );
+  }
+
+  section('PROMPT CONTROLS');
+  const controls: Array<[string, string]> = [
+    ['Screenshot', 'Run /image to paste from the clipboard, or mention @screenshot.png / drag-drop an image.'],
+    ['Paste safety', 'Bracketed paste protection is enabled. Code, JSON, and multi-line logs capture cleanly and wait for Enter.'],
+    ['@ Mentions', 'Type @path/to/file (for example @package.json) or @dir/ to auto-ingest.'],
+    ['Web links', 'Include any https://... link to auto-fetch documentation or APIs.'],
+    ['Shift + Enter', 'Insert a new line (Alt+Enter or Ctrl+J also work) for multiline writing.'],
+    ['Enter', 'Submit your prompt to the active AI agent.'],
+    ['Escape', 'Clear the input buffer while typing; stops the agent immediately while running.'],
+  ];
+  const controlWidth = 14;
+  for (const [label, description] of controls) {
+    wrapped(
+      `  • ${label.padEnd(controlWidth)} `,
+      `  • ${chalk.green.bold(label.padEnd(controlWidth))} `,
+      description
+    );
+  }
+
+  section('AUTONOMOUS TOOL CAPABILITIES');
+  const tools: Array<[string, string]> = [
+    ['list_files', 'Lists workspace files (ignoring node_modules and .git).'],
+    ['read_file', 'Reads the contents of any file in the workspace.'],
+    ['write_file', 'Creates directories and writes new files (BUILD mode).'],
+    ['edit_file', 'Surgically replaces code blocks in existing files (BUILD mode).'],
+    ['run_command', 'Runs commands sequentially, one by one (BUILD mode).'],
+    ['grep_search', 'Fast text or regex search across workspace files.'],
+    ['find_files', 'Finds files by wildcard patterns (for example "*.json").'],
+    ['fetch_url', 'Fetches web or API documentation directly.'],
+    ['web_search', 'Autonomous web search for docs, APIs, and solutions.'],
+    ['list_peers', 'Discovers connected peer instances across the mesh.'],
+    ['peer_call_tool', 'Triggers tools on peer instances across workspaces safely.'],
+    ['peer_send_message', 'Sends structured messages and contracts to peer instances.'],
+  ];
+  const toolWidth = Math.min(19, Math.max(...tools.map(([name]) => name.length)) + 1);
+  tools.forEach(([name, description], index) => {
+    const number = `${index + 1}.`.padEnd(4);
+    wrapped(
+      `  ${number}${name.padEnd(toolWidth)} `,
+      `  ${chalk.dim(number)}${chalk.bold(name.padEnd(toolWidth))} `,
+      description
+    );
+  });
+
+  section('EXAMPLE PROMPTS');
+  for (const [label, example] of [
+    ['Build', '"Build a full-stack Next.js portfolio website"'],
+    ['API', '"Create an Express REST API with JWT authentication"'],
+    ['UI', '"Create a responsive React counter component"'],
+  ] as Array<[string, string]>) {
+    wrapped(`  • ${label.padEnd(8)} `, `  • ${chalk.green.bold(label.padEnd(8))} `, example);
+  }
+
+  console.log(
+    `\n  ${chalk.gray('Lead Developer & Creator:')} ${chalk.hex(PALETTE.blue).bold('IMZ')} ${chalk.dim(
+      '(https://github.com/Ifaz2611)'
+    )}`
+  );
+  console.log(horizontalRule(width) + '\n');
 }
 
 /**
  * Show a comprehensive guide with updated links for getting free API keys and models.
  */
 export function showFreeApiKeyGuide(): void {
-  const line = chalk.dim('─'.repeat(78));
-  console.log('\n' + chalk.bgHex('#003087').white.bold(' FREE API KEYS & MODELS GUIDE (100% Free Coding Tier) '));
+  const line = horizontalRule(contentWidth(78));
+  console.log('\n' + chalk.bgHex('#003087').white.bold(' FREE API KEYS & MODELS GUIDE ') + ' ' + chalk.dim('100% free coding tier'));
   console.log(chalk.gray('Get free API keys with generous quotas for IUB CLI - no credit card required!\n'));
 
   // 1. Google Gemini
@@ -479,9 +733,12 @@ export function showFreeApiKeyGuide(): void {
  * Show detailed token limits, context windows, and rate limits for ALL supported models across all providers.
  */
 export function showTokenLimitsGuide(): void {
-  const line = chalk.dim('─'.repeat(88));
-  console.log('\n' + chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE (ALL MODELS) '));
-  console.log(chalk.gray('Exact context window tokens, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI:\n'));
+  const line = horizontalRule(contentWidth(90));
+  console.log('\n' + chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE ') + ' ' + chalk.dim('all models'));
+  console.log(chalk.gray('Exact context windows, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI.\n'));
+  if (terminalColumns() < 96) {
+    console.log(chalk.dim('Tip: widen the terminal to 96+ columns to view the quota tables without wrapping.\n'));
+  }
 
   // 1. Google Gemini Suite
   console.log(chalk.bold.hex('#00A3FF')('1. Google Gemini Suite (Google AI Studio Free Tier)'));
@@ -567,10 +824,11 @@ export function showTokenLimitsGuide(): void {
  * Render visual Git status summary box (/git)
  */
 export function renderGitStatus(): void {
-  const border = chalk.hex('#00A3FF')('─'.repeat(70));
+  const width = contentWidth(74);
+  const border = horizontalRule(width);
   console.log('\n' + border);
-  console.log(chalk.bgHex('#003087').white.bold(' GIT REPOSITORY STATUS '));
-  console.log(chalk.dim('─'.repeat(70)));
+  console.log(chalk.bgHex(PALETTE.deepNavy).white.bold(' GIT REPOSITORY STATUS ') + ' ' + chalk.dim('branch · changes · commits'));
+  console.log(horizontalRule(width));
 
   try {
     let branch = '';
@@ -599,30 +857,35 @@ export function renderGitStatus(): void {
       }).trim();
     } catch {}
 
-    console.log(`  ${chalk.gray('Current Branch:')}  ${chalk.cyan.bold(branch || 'Detached / Unknown')}`);
+    console.log(clip(`  ${chalk.gray('Current branch:')} ${chalk.cyan.bold(branch || 'detached / unknown')}`, width));
 
     if (status.length === 0) {
-      console.log(`  ${chalk.gray('Working Tree:')}   ${chalk.green('Working directory is clean')}`);
+      console.log(`  ${chalk.gray('Working tree:')}   ${chalk.green('clean')}`);
     } else {
       const statusLines = status.split(/\r?\n/).filter(Boolean);
-      console.log(`  ${chalk.gray('Modified Files:')} ${chalk.yellow(statusLines.length)} file(s):`);
+      console.log(`  ${chalk.gray('Modified files:')} ${chalk.yellow(statusLines.length)} file(s):`);
       for (const line of statusLines.slice(0, 10)) {
         const match = line.match(/^(.{2})\s+(.*)$/);
-        const flag = match ? match[1].trim() : '?';
+        const flag = (match ? match[1] : '?').trim();
         const file = match ? match[2].trim() : line.trim();
-        const coloredFlag = flag === 'M' ? chalk.yellow('M') : flag === '??' ? chalk.green('?') : chalk.cyan(flag);
-        console.log(`    ${coloredFlag} ${file}`);
+        const coloredFlag =
+          flag === 'M'
+            ? chalk.yellow('M')
+            : flag === '??'
+              ? chalk.green('??')
+              : chalk.cyan(flag);
+        console.log(clip(`    ${coloredFlag} ${file}`, width));
       }
       if (statusLines.length > 10) {
-        console.log(`    ${chalk.dim(`... and ${statusLines.length - 10} more`)}`);
+        console.log(`    ${chalk.dim(`… and ${statusLines.length - 10} more`)}`);
       }
     }
 
     if (log.length > 0) {
-      console.log(`\n  ${chalk.gray('Recent Commits:')}`);
+      console.log(`\n  ${chalk.gray('Recent commits:')}`);
       for (const commit of log.split('\n')) {
         const [hash, ...rest] = commit.split(' ');
-        console.log(`    ${chalk.yellow(hash)} ${chalk.dim(rest.join(' '))}`);
+        console.log(clip(`    ${chalk.yellow(hash)} ${chalk.dim(rest.join(' '))}`, width));
       }
     }
   } catch {
@@ -636,10 +899,11 @@ export function renderGitStatus(): void {
  */
 export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
   const resolvedRoot = path.resolve(dirPath);
-  const border = chalk.hex('#00A3FF')('─'.repeat(70));
+  const width = contentWidth(74);
+  const border = horizontalRule(width);
   console.log('\n' + border);
-  console.log(chalk.bgHex('#1A237E').white.bold(` WORKSPACE TREE: ${resolvedRoot} `));
-  console.log(chalk.dim('─'.repeat(70)));
+  console.log(clip(chalk.bgHex(PALETTE.navy).white.bold(` WORKSPACE TREE · ${resolvedRoot} `), width));
+  console.log(horizontalRule(width));
 
   if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) {
     console.log(chalk.red(`  Directory not found: ${dirPath}`));
@@ -671,10 +935,10 @@ export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
       const nextPrefix = prefix + (isLast ? '    ' : '│   ');
 
       if (entry.isDirectory()) {
-        console.log(prefix + pointer + chalk.cyan.bold(entry.name) + chalk.dim('/'));
+        console.log(clip(prefix + pointer + chalk.cyan.bold(entry.name) + chalk.dim('/'), width));
         printTree(path.join(currentDir, entry.name), nextPrefix, depth + 1);
       } else {
-        console.log(prefix + pointer + chalk.white(entry.name));
+        console.log(clip(prefix + pointer + chalk.white(entry.name), width));
       }
     }
   }
@@ -687,46 +951,47 @@ export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
  * Display developer, project, and GitHub information (IUB CLI about / /about).
  */
 export function showAbout(): void {
-  const brand = chalk.hex('#00A3FF').bold;
-  const accentGold = chalk.hex('#FFC72C').bold;
-  const dim = chalk.gray;
+  const cols = terminalColumns();
+  const width = contentWidth(76);
+  const brand = chalk.hex(PALETTE.blue).bold;
 
-  console.log('\n' + chalk.bgHex('#003087').white.bold(' ABOUT IUB CLI ') + '\n');
+  console.log('\n' + chalk.bgHex(PALETTE.deepNavy).white.bold(' ABOUT IUB CLI '));
+  console.log(horizontalRule(width));
+  if (cols >= 66) {
+    printWordmark();
+  } else {
+    console.log(`  ${brand('IUB')} ${chalk.hex(PALETTE.gold).bold('CLI')} ${chalk.dim(`v${getAppVersion()}`)}`);
+  }
+  console.log('');
 
-  console.log(
-    brand('  ██╗ ██╗   ██╗ ██████╗   ██████╗ ██╗      ██╗\n') +
-      brand('  ██║ ██║   ██║ ██╔══██╗ ██╔════╝ ██║      ██║\n') +
-      brand('  ██║ ██║   ██║ ██████╔╝ ██║      ██║      ██║\n') +
-      accentGold('  ██║ ██║   ██║ ██╔══██╗ ██║      ██║      ██║\n') +
-      accentGold('  ██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║\n') +
-      dim('  ╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝')
+  const row = (label: string, value: string) => {
+    const max = Math.max(10, width - 23);
+    console.log(`  ${chalk.gray(label.padEnd(20))}${clip(value, max)}`);
+  };
+
+  row('Project:', brand(`IUB CLI v${getAppVersion()}`));
+  row('Description:', chalk.white('Next-Gen Autonomous AI Terminal Coding Agent'));
+  row('Architecture:', chalk.white('Dual-Engine (BUILD & PLAN) + Workspace Mesh RPC'));
+  console.log(horizontalRule(width));
+
+  console.log(`\n  ${chalk.bold.hex(PALETTE.blue)('CREATOR & LEAD DEVELOPER')}`);
+  row('Developer name:', chalk.bold.hex(PALETTE.blue)('IMZ'));
+  row(
+    'GitHub account:',
+    chalk.bold.underline.cyan('https://github.com/Ifaz2611') + chalk.dim(' (@Ifaz2611)')
   );
+  row('GitHub repository:', chalk.bold.underline.cyan('https://github.com/Ifaz2611/iubcli'));
+  row('Production URL:', chalk.bold.underline.cyan('https://iubcli.vercel.app'));
 
-  console.log('\n' + chalk.dim('─'.repeat(74)));
-  console.log(`  ${chalk.bold.white('Project:')}              ${brand(`IUB CLI v${getAppVersion()}`)}`);
-  console.log(`  ${chalk.bold.white('Description:')}          Next-Gen Autonomous AI Terminal Coding Agent`);
-  console.log(`  ${chalk.bold.white('Architecture:')}         Dual-Engine (BUILD & PLAN Modes) with Workspace Mesh RPC`);
-  console.log(chalk.dim('─'.repeat(74)));
-
-  console.log(`\n  ${chalk.bold.hex('#00A3FF')('CREATOR & LEAD DEVELOPER:')}`);
-  console.log(`  ${chalk.bold.white('Developer Name:')}       ${chalk.bold.hex('#00A3FF')('IMZ')}`);
-  console.log(
-    `  ${chalk.bold.white('GitHub Account:')}       ${chalk.bold.underline.cyan('https://github.com/Ifaz2611')} ${chalk.dim('(@Ifaz2611)')}`
-  );
-  console.log(
-    `  ${chalk.bold.white('GitHub Repository:')}    ${chalk.bold.underline.cyan('https://github.com/Ifaz2611/iubcli')}`
-  );
-  console.log(
-    `  ${chalk.bold.white('Production URL:')}       ${chalk.bold.underline.cyan('https://iubcli.vercel.app')}`
-  );
-
-  console.log('\n' + chalk.dim('─'.repeat(74)));
-  console.log(`  ${chalk.bold.yellow('Core Capabilities:')}`);
-  console.log(`  • ${chalk.green('Autonomous Coding:')} Inspects, creates, surgically edits files, and runs shell commands.`);
-  console.log(`  • ${chalk.green('Workspace Mesh:')}    Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.`);
-  console.log(`  • ${chalk.green('Instant Abort:')}     Real-time Escape key listener halts generation and subprocesses instantly.`);
-  console.log(`  • ${chalk.green('83+ Models:')}         Google Gemini, DeepSeek, Groq, OpenRouter, and Flagship BYOK.`);
-  console.log(chalk.dim('─'.repeat(74)) + '\n');
+  console.log('\n' + horizontalRule(width));
+  console.log(`  ${chalk.bold.yellow('Core capabilities')}`);
+  const bullet = (label: string, text: string) =>
+    console.log(clip(`  • ${chalk.green(label)} ${chalk.gray(text)}`, width));
+  bullet('Autonomous coding:', 'Inspects, creates, surgically edits files, and runs shell commands.');
+  bullet('Workspace mesh:', 'Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.');
+  bullet('Instant abort:', 'Real-time Escape key listener halts generation and subprocesses instantly.');
+  bullet('83+ models:', 'Google Gemini, DeepSeek, Groq, OpenRouter, and flagship BYOK.');
+  console.log(horizontalRule(width) + '\n');
 }
 
 /**
@@ -762,17 +1027,18 @@ export function renderAllTokensExhaustedReport(): void {
   });
   const utcResetStr = '00:00:00 UTC';
 
-  const border = chalk.hex('#FF3366')('═'.repeat(76));
+  const width = contentWidth(78);
+  const border = chalk.hex(PALETTE.red)('═'.repeat(width));
 
   console.log('\n' + border);
-  console.log(' ' + chalk.bgHex('#D32F2F').white.bold(' ALL FREE MODEL TOKENS EXHAUSTED ACROSS ALL AGENTS '));
+  console.log(clip(chalk.bgHex('#D32F2F').white.bold(' ALL FREE MODEL TOKENS EXHAUSTED '), width));
   console.log(chalk.yellow.bold('\n  IUB CLI has exhaustively cycled through all available free models in the CLI.'));
   console.log(chalk.gray('  All free daily rate limits and per-minute quotas have been temporarily reached.'));
-  console.log(chalk.dim('─'.repeat(76)));
+  console.log(chalk.dim('─'.repeat(width)));
 
-  console.log(chalk.bold.hex('#00A3FF')('\n  NEXT GLOBAL TOKEN QUOTA RENEWAL IN:'));
+  console.log(chalk.bold.hex(PALETTE.blue)('\n  NEXT GLOBAL TOKEN QUOTA RENEWAL IN:'));
   console.log(
-    `     ${chalk.bgHex('#1A237E').white.bold(
+    `     ${chalk.bgHex(PALETTE.navy).white.bold(
       `  ${hours} Hours, ${minutes} Minutes, ${seconds} Seconds  `
     )}`
   );
@@ -783,18 +1049,18 @@ export function renderAllTokensExhaustedReport(): void {
 
   console.log(chalk.bold.yellow('\n  Quota Renewal Schedule by Provider:'));
   console.log(
-    `  1. ${chalk.bold.white('Google Gemini Free Tier')}  : Resets ${chalk.green('1,500 Requests/day')} & ${chalk.cyan('1M TPM')} daily at 00:00 UTC`
+    clip(`  1. ${chalk.bold.white('Google Gemini Free Tier')}  : Resets ${chalk.green('1,500 Requests/day')} & ${chalk.cyan('1M TPM')} daily at 00:00 UTC`, width)
   );
   console.log(
-    `  2. ${chalk.bold.white('OpenRouter Free Tier')}     : Resets daily free model rate limits at 00:00 UTC`
+    clip(`  2. ${chalk.bold.white('OpenRouter Free Tier')}     : Resets daily free model rate limits at 00:00 UTC`, width)
   );
   console.log(
-    `  3. ${chalk.bold.white('Groq Cloud Free Tier')}      : Resets ${chalk.green('14,400 Requests/day')} daily at 00:00 UTC (15 RPM rolling)`
+    clip(`  3. ${chalk.bold.white('Groq Cloud Free Tier')}      : Resets ${chalk.green('14,400 Requests/day')} daily at 00:00 UTC (15 RPM rolling)`, width)
   );
   console.log(
-    `  4. ${chalk.bold.white('DeepSeek Platform')}        : Rolling RPM resets every minute; daily grants refresh at 00:00 UTC`
+    clip(`  4. ${chalk.bold.white('DeepSeek Platform')}        : Rolling RPM resets every minute; daily grants refresh at 00:00 UTC`, width)
   );
-  console.log(chalk.dim('─'.repeat(76)));
+  console.log(chalk.dim('─'.repeat(width)));
 
   console.log(chalk.bold.cyan('\n  WHAT YOU CAN DO RIGHT NOW (NO WAITING REQUIRED):'));
   console.log(`  1. ${chalk.green.bold('Run Local Offline Models (UNLIMITED TOKENS, ZERO LIMITS):')}`);

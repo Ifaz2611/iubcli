@@ -454,7 +454,7 @@ export function updateModel(newModel: string): void {
  */
 function printSetupHeader(title: string, subtitle?: string): void {
   const cols = process.stdout.columns || 80;
-  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(40, Math.min(cols - 4, 68))));
+  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(20, Math.min(cols - 2, 68))));
   console.log('\n' + line);
   console.log(`  ${chalk.bold.hex('#00A3FF')(title)}`);
   if (subtitle) {
@@ -465,7 +465,7 @@ function printSetupHeader(title: string, subtitle?: string): void {
 
 function printSetupComplete(providerLabel: string, model: string, extraNote?: string): void {
   const cols = process.stdout.columns || 80;
-  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(40, Math.min(cols - 4, 68))));
+  const line = chalk.hex('#00A3FF')('─'.repeat(Math.max(20, Math.min(cols - 2, 68))));
   console.log(line);
   console.log(chalk.green.bold('  Configuration saved!'));
   console.log(`  ${chalk.dim('Provider:')} ${chalk.bold.cyan(providerLabel)}`);

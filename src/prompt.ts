@@ -17,7 +17,8 @@ export interface OpenCodePromptOptions {
 // ─────────────────────────────────────────────────────────────────────────────
 function getSafeBoxWidth(cols?: number): number {
   const termCols = cols || process.stdout.columns || 80;
-  return Math.max(48, Math.min(termCols - 4, 84));
+  // Stay inside the terminal even on very narrow panes, but keep the box readable.
+  return Math.max(8, Math.min(termCols - 2, 84));
 }
 
 function getDockedRows(rows: number): {
@@ -49,45 +50,78 @@ export function renderTopBorder(
   borderColor: (s: string) => string
 ): string {
   const modeText = isBuild ? ' BUILD ' : ' PLAN ';
-  const modeBadge = isBuild
-    ? chalk.bgHex('#00C853').black.bold(modeText)
-    : chalk.bgHex('#FFB300').black.bold(modeText);
   const modeWidth = stringWidth(modeText);
-
-  let rightText = ' (Tab: model • Esc: clear) ';
-  if (width < 86) rightText = ' (Tab: model) ';
-  if (width < 66) rightText = '';
-
-  let rightWidth = stringWidth(rightText);
-
-  let availForModel = width - (4 + modeWidth + 4 + 1 + rightWidth + 3 + 1);
-  if (availForModel < 8) {
-    rightText = '';
-    rightWidth = 0;
-    availForModel = width - (4 + modeWidth + 4 + 1 + rightWidth + 3 + 1);
-  }
+  const badgeFor = (text: string) =>
+    isBuild
+      ? chalk.bgHex('#00C853').black.bold(text)
+      : chalk.bgHex('#FFB300').black.bold(text);
 
   let modelDisplay = model;
   if (modelDisplay.includes('/')) {
     modelDisplay = modelDisplay.split('/').pop() || modelDisplay;
   }
-  let modelText = ` ${modelDisplay} `;
-  while (stringWidth(modelText) > availForModel && modelDisplay.length > 1) {
-    modelDisplay = modelDisplay.slice(0, -1);
-    modelText = ` ${modelDisplay}… `;
+
+  const hintFor = (w: number): string => {
+    if (w >= 94) return ' (Tab: model • Esc: clear) ';
+    if (w >= 74) return ' (Tab: model) ';
+    return '';
+  };
+
+  const fitModel = (maxWidth: number): string => {
+    if (maxWidth < 4) return '';
+    let label = modelDisplay;
+    let text = ` ${label} `;
+    while (stringWidth(text) > maxWidth && label.length > 1) {
+      label = label.slice(0, -1);
+      text = ` ${label}… `;
+    }
+    return stringWidth(text) <= maxWidth ? text : '';
+  };
+
+  // The model badge is the first element to disappear on narrow terminals.
+  const allowModel = width >= 34;
+  let hint = allowModel ? hintFor(width) : '';
+  let hintWidth = stringWidth(hint);
+  let modelText = '';
+
+  if (allowModel) {
+    // Layout: 2 + mode + 1 + model + 1 + dashes + hint + 2
+    let remaining = width - modeWidth - 6 - hintWidth;
+    if (remaining < 5) {
+      hint = '';
+      hintWidth = 0;
+      remaining = width - modeWidth - 6;
+    }
+    modelText = fitModel(Math.max(0, remaining - 1));
+    if (!modelText && hint) {
+      // No model fits: drop the optional hint as well.
+      hint = '';
+      hintWidth = 0;
+    }
   }
 
-  const modelBadge = chalk.bgHex('#1A237E').white.bold(modelText);
-  const modelWidth = stringWidth(modelText);
+  const modelBadge = modelText ? chalk.bgHex('#1A237E').white.bold(modelText) : '';
+  const left = modelText
+    ? borderColor('╭─') + badgeFor(modeText) + borderColor('─') + modelBadge + borderColor('─')
+    : borderColor('╭─') + badgeFor(modeText) + borderColor('─');
+  const leftWidth = modelText ? 2 + modeWidth + 1 + stringWidth(modelText) + 1 : 2 + modeWidth + 1;
+  const dashes = width - leftWidth - hintWidth - 2;
 
-  const leftPrefix =
-    borderColor('╭── ') + modeBadge + borderColor(' ── ') + modelBadge + borderColor(' ');
-  const leftWidth = 4 + modeWidth + 4 + modelWidth + 1;
-  const rightSuffix = (rightText ? chalk.dim(rightText) : '') + borderColor('──╮');
-  const rightTotalWidth = rightWidth + 3;
+  if (dashes >= 1) {
+    const right = (hint ? chalk.dim(hint) : '') + borderColor('─╮');
+    return left + borderColor('─'.repeat(dashes)) + right;
+  }
 
-  const dashesCount = Math.max(1, width - leftWidth - rightTotalWidth);
-  return leftPrefix + borderColor('─'.repeat(dashesCount)) + rightSuffix;
+  // Ultra-narrow fallback: compact mode badge.
+  const compactText = isBuild ? ' B ' : ' P ';
+  const compactWidth = stringWidth(compactText);
+  const compactLeft = borderColor('╭─') + badgeFor(compactText) + borderColor('─');
+  const compactDashes = width - (2 + compactWidth + 1) - 2;
+  if (compactDashes >= 0) {
+    return compactLeft + borderColor('─'.repeat(compactDashes)) + borderColor('─╮');
+  }
+
+  return borderColor('╭' + '─'.repeat(Math.max(0, width - 2)) + '╮');
 }
 
 export function renderBottomBorder(
@@ -95,38 +129,38 @@ export function renderBottomBorder(
   borderColor: (s: string) => string,
   customHint?: string
 ): string {
-  let hintText =
-    customHint || ' Enter: send • Tab: switch model • Shift+Enter: newline • /help ';
+  let hintText = customHint ?? '';
 
   if (!customHint) {
-    if (width < 90) hintText = ' Enter: send • Tab: model • Shift+Enter: newline • /help ';
-    if (width < 76) hintText = ' Enter: send • Tab: model • /help ';
-    if (width < 60) hintText = ' Enter: send • Tab: model ';
-    if (width < 46) hintText = ' Enter: send ';
+    if (width >= 90) hintText = ' Enter: send • Tab: model • Shift+Enter: newline • /help ';
+    else if (width >= 74) hintText = ' Enter: send • Tab: model • /help ';
+    else if (width >= 52) hintText = ' Enter: send • Tab: model ';
+    else if (width >= 32) hintText = ' Enter: send ';
+    else if (width >= 20) hintText = ' Enter ';
+    else hintText = '';
   }
 
-  const prefixWidth = 4;
-  const suffixWidth = 3;
-  const minDashes = 1;
-  const maxHintWidth = width - prefixWidth - suffixWidth - minDashes;
+  const prefixWidth = 3; // ╰──
+  const suffixWidth = 3; // ──╯
+  const maxHintWidth = Math.max(0, width - prefixWidth - suffixWidth - 1);
 
+  // Drop whole hint segments before cutting words.
   while (stringWidth(hintText) > maxHintWidth && hintText.length > 0) {
-    if (hintText.includes('•')) {
-      hintText = hintText.slice(0, hintText.lastIndexOf('•')).trim() + ' ';
+    const lastSeparator = hintText.lastIndexOf('•');
+    if (lastSeparator > 0) {
+      hintText = hintText.slice(0, lastSeparator).trimEnd() + ' ';
     } else {
-      hintText = ' Enter ';
-      if (stringWidth(hintText) > maxHintWidth) {
-        hintText = '';
-      }
-      break;
+      hintText = hintText.slice(0, -1);
     }
   }
+  hintText = hintText.trimEnd();
+  if (hintText) hintText += ' ';
 
   const hintWidth = stringWidth(hintText);
-  const dashesCount = Math.max(1, width - prefixWidth - hintWidth - suffixWidth);
+  const dashesCount = Math.max(0, width - prefixWidth - hintWidth - suffixWidth);
 
   return (
-    borderColor('╰── ') +
+    borderColor('╰──') +
     (hintText ? chalk.gray(hintText) : '') +
     borderColor('─'.repeat(dashesCount)) +
     borderColor('──╯')
@@ -278,7 +312,7 @@ function renderStickyHeaderLines(
     let cwd = process.cwd();
     const cwdTag = cwd ? chalk.dim(` ${cwd}`) : '';
     lines.push(
-      brand('  IUB CLI v2.0') +
+      brand('  IUB CLI') +
         chalk.dim(' • Developer: ') +
         chalk.bold.hex('#00A3FF')('IMZ') +
         chalk.dim(' (@Ifaz2611)') +
@@ -292,10 +326,10 @@ function renderStickyHeaderLines(
     lines.push(accentGold('  ██║ ╚██████╔╝ ██████╔╝ ╚██████╗ ███████╗ ██║'));
     lines.push(dim('  ╚═╝  ╚═════╝  ╚═════╝   ╚═════╝ ╚══════╝ ╚═╝'));
   } else if (w >= 52) {
-    lines.push(brand('  █ █ █ █▄▄ █▀▀ █░░ █ ') + chalk.dim('IUB CLI v2.0'));
+    lines.push(brand('  █ █ █ █▄▄ █▀▀ █░░ █ ') + chalk.dim('IUB CLI'));
     lines.push(accentGold('  █ █▄█ █▄█ █▄▄ █▄▄ █ ') + chalk.dim('Autonomous Coding Agent'));
   } else {
-    lines.push(brand('  IUB CLI v2.0 ') + chalk.dim('Next-Gen AI Coding Agent'));
+    lines.push(brand('  IUB CLI ') + chalk.dim('Next-Gen AI Coding Agent'));
   }
 
   // 2. Developer Name & Workspace Path (Only if not compact)
@@ -406,6 +440,7 @@ export function prepareInteractiveArea(
  */
 export function truncateWithAnsi(str: string, maxWidth: number): string {
   if (stringWidth(str) <= maxWidth) return str;
+  const hadAnsi = str.includes('\x1b[');
   const chars = Array.from(str);
   let visibleWidth = 0;
   let result = '';
@@ -423,14 +458,14 @@ export function truncateWithAnsi(str: string, maxWidth: number): string {
     const char = chars[i];
     const w = stringWidth(char);
     if (visibleWidth + w > maxWidth - 1) {
-      result += '…\x1b[0m';
+      result += '…';
       break;
     }
     result += char;
     visibleWidth += w;
     i++;
   }
-  return result + '\x1b[0m';
+  return result + (hadAnsi ? '\x1b[0m' : '');
 }
 
 export interface InteractiveSelectOption<T extends string = string> {
@@ -1335,7 +1370,10 @@ export function deactivateFixedDock(): void {
   _dockedActive = false;
   _dockedPromptActive = false;
   try {
-    process.stdout.write('\x1b[r\x1b[?25h');
+    // Never leak terminal control sequences into piped / non-TTY output.
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1b[r\x1b[?25h');
+    }
   } catch {}
 }
 
@@ -1856,7 +1894,6 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
 
     const boxWidth = getSafeBoxWidth();
     const textCapacity = Math.max(1, boxWidth - 6);
-    const hintText = '· Shift+Enter: newline • /help for commands • ↑/↓: history';
 
     const getActiveCol = () => {
       const line = bufferLines[cursorLine] || '';
@@ -1867,9 +1904,8 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
 
     process.stdout.write(renderTopBorder(boxWidth, isBuildMode, options.model, borderColor) + '\n');
     process.stdout.write(renderContentLine(boxWidth, '', true, isBuildMode, borderColor) + '\n');
-    process.stdout.write(renderHintLine(boxWidth, hintText, borderColor) + '\n');
     process.stdout.write(renderBottomBorder(boxWidth, borderColor));
-    process.stdout.write('\x1b[2A\x1b[5G');
+    process.stdout.write('\x1b[1A\x1b[5G');
 
     const updateActiveLine = () => {
       const lineStr = renderContentLine(
@@ -1900,7 +1936,6 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           )
         );
       }
-      lines.push(renderHintLine(boxWidth, hintText, borderColor));
       lines.push(renderBottomBorder(boxWidth, borderColor));
       process.stdout.write('\r\x1b[J');
       process.stdout.write(lines.join('\n'));
@@ -2145,11 +2180,20 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
         }
 
         if (rest.startsWith('\t')) {
-          cleanup();
-          const linesUpToTop = cursorLine + 1;
-          process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
-          resolve('/model');
-          return;
+          if (bufferLines.join('').trim().length === 0) {
+            cleanup();
+            const linesUpToTop = cursorLine + 1;
+            process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
+            resolve('/model');
+            return;
+          }
+          // Never discard a half-written prompt just because Tab was pressed.
+          const cur = bufferLines[cursorLine];
+          bufferLines[cursorLine] = cur.slice(0, cursorCol) + '  ' + cur.slice(cursorCol);
+          cursorCol += 2;
+          updateActiveLine();
+          idx += 1;
+          continue;
         }
 
         if (rest.startsWith('\x04')) {
@@ -2193,11 +2237,19 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
             process.exit(0);
           }
           if (parsed.type === 'tab' || parsed.type === 'f2') {
-            cleanup();
-            const linesUpToTop = cursorLine + 1;
-            process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
-            resolve('/model');
-            return;
+            if (parsed.type === 'tab' && bufferLines.join('').trim().length > 0) {
+              // Preserve the draft: Tab inserts spacing instead of opening the selector.
+              const cur = bufferLines[cursorLine];
+              bufferLines[cursorLine] = cur.slice(0, cursorCol) + '  ' + cur.slice(cursorCol);
+              cursorCol += 2;
+              updateActiveLine();
+            } else {
+              cleanup();
+              const linesUpToTop = cursorLine + 1;
+              process.stdout.write(`\x1b[${linesUpToTop}A\r\x1b[J`);
+              resolve('/model');
+              return;
+            }
           }
           if (parsed.type === 'newline') {
             insertNewline();

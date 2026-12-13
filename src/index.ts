@@ -462,7 +462,7 @@ program
     }
 
     // Show banner ONCE at startup (never pinned, never repeated)
-    printBanner(formatProviderLabel(config), config.model, process.cwd());
+    printBanner(formatProviderLabel(config), config.model, process.cwd(), agent.getMode());
 
     let running = true;
     let stagedImages: ImagePayload[] = [];

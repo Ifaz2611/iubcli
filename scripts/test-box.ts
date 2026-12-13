@@ -9,7 +9,7 @@ import {
 
 console.log('Testing Prompt Box border alignment and closure across multiple screen sizes...\n');
 
-const testWidths = [50, 60, 72, 80, 84, 96, 120];
+const testWidths = [16, 20, 24, 32, 40, 44, 50, 60, 72, 80, 84, 96, 120];
 const testModels = [
   'gemini-3.5-flash-lite',
   'openrouter/free',
