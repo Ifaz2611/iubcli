@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
-import chalk from 'chalk';
 import {
   getAppVersion,
   getConfig,
@@ -56,6 +55,7 @@ import { detectProjectContext } from './detector.js';
 import { MeshNode } from './mesh.js';
 import { captureClipboardImage, loadImagePayload, isImageFile, type ImagePayload } from './image.js';
 import { exploreAndSelectFreeModel } from './explorer.js';
+import { accent, c, clip, g, kv, mark, measure, section } from './theme.js';
 
 // Ensure terminal viewport & mesh connections are cleanly restored on process exit
 function gracefulExit(code = 0): void {
@@ -76,17 +76,17 @@ async function runDoctorDiagnostics(config: IUBCLIConfig): Promise<void> {
   const nodeVer = process.version;
   const major = parseInt(nodeVer.replace('v', '').split('.')[0], 10);
   checks.push({
-    name: 'Node.js Runtime',
+    name: 'node.js runtime',
     status: major >= 18 ? 'ok' : 'error',
     detail: `${nodeVer} (Node 18+ required for modern async streams)`,
   });
 
   const hasKey = isKeylessConfig(config) || Boolean(config.apiKey && config.apiKey.trim().length > 5);
   checks.push({
-    name: 'AI Provider & Key',
+    name: 'ai provider & key',
     status: hasKey ? 'ok' : 'error',
     detail: `${formatProviderLabel(config)} with model "${config.model}" (${
-      isKeylessConfig(config) ? 'Zero-Key Active' : hasKey ? 'Configured' : 'Missing API Key'
+      isKeylessConfig(config) ? 'zero-key active' : hasKey ? 'configured' : 'missing api key'
     })`,
   });
 
@@ -95,13 +95,13 @@ async function runDoctorDiagnostics(config: IUBCLIConfig): Promise<void> {
     fs.writeFileSync(testFile, 'ok', 'utf8');
     fs.unlinkSync(testFile);
     checks.push({
-      name: 'Workspace Read/Write',
+      name: 'workspace read/write',
       status: 'ok',
-      detail: `${process.cwd()} (Read/Write verified)`,
+      detail: `${process.cwd()} (read/write verified)`,
     });
   } catch (e: any) {
     checks.push({
-      name: 'Workspace Read/Write',
+      name: 'workspace read/write',
       status: 'error',
       detail: `Cannot write to ${process.cwd()}: ${e.message}`,
     });
@@ -110,13 +110,13 @@ async function runDoctorDiagnostics(config: IUBCLIConfig): Promise<void> {
   try {
     const gitVer = execSync('git --version', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     checks.push({
-      name: 'Git CLI',
+      name: 'git cli',
       status: 'ok',
-      detail: gitVer || 'Available',
+      detail: gitVer || 'available',
     });
   } catch {
     checks.push({
-      name: 'Git CLI',
+      name: 'git cli',
       status: 'warn',
       detail: 'git not found in PATH (/git command disabled)',
     });
@@ -124,16 +124,16 @@ async function runDoctorDiagnostics(config: IUBCLIConfig): Promise<void> {
 
   const ollamaModels = await detectLocalOllamaModels(400);
   checks.push({
-    name: 'Local Ollama',
+    name: 'local ollama',
     status: ollamaModels.length > 0 ? 'ok' : 'warn',
     detail:
       ollamaModels.length > 0
-        ? `Running on localhost:11434 (${ollamaModels.length} model(s): ${ollamaModels.slice(0, 3).join(', ')})`
-        : 'Not detected on localhost:11434 (optional offline fallback)',
+        ? `running on localhost:11434 (${ollamaModels.length} model${ollamaModels.length === 1 ? '' : 's'}: ${ollamaModels.slice(0, 3).join(', ')})`
+        : 'not detected on localhost:11434 (optional offline fallback)',
   });
 
   checks.push({
-    name: 'OS & Execution Shell',
+    name: 'os & execution shell',
     status: 'ok',
     detail: `${process.platform} (${process.arch}) with non-interactive child process safety`,
   });
@@ -266,7 +266,7 @@ program
   .action(async (options) => {
     const rawMode = String(options.mode || 'build').toLowerCase().trim();
     if (rawMode !== 'build' && rawMode !== 'plan') {
-      console.error(chalk.red(`\nInvalid --mode "${options.mode}". Expected "build" or "plan".\n`));
+      console.error(`\n  ${c.danger(g.cross)} ${c.muted('invalid --mode')} ${c.dim(`"${options.mode}"`)} ${c.faint('expected build or plan')}\n`);
       process.exit(1);
     }
 
@@ -274,7 +274,7 @@ program
     if (options.meshPort !== undefined) {
       const p = Number(options.meshPort);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
-        console.error(chalk.red(`\nInvalid --mesh-port "${options.meshPort}". Expected an integer between 1 and 65535.\n`));
+        console.error(`\n  ${c.danger(g.cross)} ${c.muted('invalid --mesh-port')} ${c.dim(`"${options.meshPort}"`)} ${c.faint('expected an integer 1–65535')}\n`);
         process.exit(1);
       }
       parsedMeshPort = p;
@@ -297,19 +297,16 @@ program
             model: localOllama[0],
             baseURL: 'http://localhost:11434/v1',
           };
-          console.log(chalk.cyan(` Auto-detected Local Ollama (${localOllama[0]}).`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('local ollama')} ${c.muted(localOllama[0])}\n`);
         } else {
           config = createZeroKeyConfig();
-          console.log(
-            chalk.cyan(
-              ' No API key configured — starting with Free Zero-Key AI. Run "iubcli config" anytime to add a free Gemini key.'
-            )
-          );
+          console.log(`\n  ${c.warn(g.warn)} ${c.dim('no key configured')} ${c.muted('starting on the free zero-key model')}`);
+          console.log(`    ${c.faint('run')} ${c.brand('iubcli config')} ${c.faint('anytime to add a free gemini key')}\n`);
         }
       } else {
         const prompted = await promptConfig(true);
         if (!prompted) {
-          console.log(chalk.yellow('\nSetup cancelled. Exiting.\n'));
+          console.log(`\n  ${c.warn(g.warn)} ${c.dim('setup cancelled')} ${c.faint('exiting')}\n`);
           process.exit(0);
         }
         config = prompted;
@@ -335,7 +332,9 @@ program
         provider: config.provider,
         workspace: process.cwd(),
         onRemoteToolExecution: async (tool, args, fromRole) => {
-          console.log(chalk.cyan(`\n[Mesh RPC from ${chalk.bold(fromRole)}] Executing tool: ${chalk.bold(tool)}`));
+          console.log(
+            `\n  ${c.brand('▸')} ${c.ink('mesh')} ${c.faint(g.dot)} ${c.dim(`from ${fromRole}`)} ${c.muted(tool)}`
+          );
           updateFixedBottomStatus(`[Mesh: ${fromRole}] Executing ${tool}...`, {
             mode: agent.getMode(),
             model: config?.model || 'unknown',
@@ -346,9 +345,10 @@ program
         },
         onPeerMessage: (message, fromRole) => {
           console.log(
-            chalk.bgHex('#002B5C').hex('#00A3FF').bold(`\n [Mesh Message from ${fromRole}]: `) +
-              chalk.white(message) + '\n'
+            `\n  ${c.brand('▌')} ${c.ink.bold('message')} ${c.faint(g.dot)} ${c.dim(fromRole)}`
           );
+          console.log(`  ${c.brand('▌')} ${c.muted(message)}`);
+          console.log('');
         },
         onPeerConnect: (peer) => {
           if (isDockedPromptWaiting()) {
@@ -360,7 +360,7 @@ program
             return;
           }
           console.log(
-            chalk.green(`\n[Mesh] Connected to peer [${chalk.bold(peer.role)}] (${peer.workspace})\n`)
+            `\n  ${c.faint(g.dot)} ${c.dim('peer connected')} ${c.brandSoft(peer.role)} ${c.faint(peer.workspace)}\n`
           );
           updateFixedBottomStatus(`Peer connected: ${peer.role}`, {
             mode: agent.getMode(),
@@ -377,7 +377,7 @@ program
             return;
           }
           console.log(
-            chalk.yellow(`\n[Mesh] Peer disconnected: [${chalk.bold(peer.role)}] (${peer.workspace})\n`)
+            `\n  ${c.faint(g.dot)} ${c.dim('peer left')} ${c.muted(peer.role)} ${c.faint(peer.workspace)}\n`
           );
         },
       });
@@ -420,12 +420,16 @@ program
 
     // If single prompt mode is active (-p / --prompt)
     if (options.prompt) {
+      const tone = accent(initialMode);
+      console.log('');
       console.log(
-        chalk.cyan(
-          `\nRunning single prompt with ${formatProviderLabel(config)} (${config.model}) in [${initialMode.toUpperCase()} MODE]:`
-        )
+        `  ${clip(
+          `${tone(mark(initialMode))} ${tone(initialMode)} ${c.faint(g.dot)} ${c.ink(config.model)} ${c.faint(g.dot)} ${c.dim(formatProviderLabel(config))}`,
+          measure(84)
+        )}`
       );
-      console.log(chalk.white(options.prompt) + '\n');
+      console.log(`  ${c.brand(g.chevron)} ${c.ink.bold(clip(options.prompt, measure(84) - 4))}`);
+      console.log('');
       const abortController = new AbortController();
       let hasAborted = false;
       const detachEscape = attachEscapeListener(() => {
@@ -443,13 +447,14 @@ program
         if (abortController.signal.aborted) {
           renderInterruptedNotice();
         } else {
-          console.log('\n' + renderMarkdown(reply) + '\n');
+          console.log(`\n  ${c.brand(g.markBuild)}`);
+          console.log(renderMarkdown(reply) + '\n');
         }
       } catch (err: any) {
         if (abortController.signal.aborted) {
           renderInterruptedNotice();
         } else {
-          console.error(chalk.red(`\nError: ${err.message}\n`));
+          console.error(c.danger(`\n  ${g.cross} error ${g.dot} ${err.message}\n`));
           process.exitCode = 1;
         }
       } finally {
@@ -462,7 +467,7 @@ program
     }
 
     // Show banner ONCE at startup (never pinned, never repeated)
-    printBanner(formatProviderLabel(config), config.model, process.cwd());
+    printBanner(formatProviderLabel(config), config.model, process.cwd(), agent.getMode());
 
     let running = true;
     let stagedImages: ImagePayload[] = [];
@@ -477,7 +482,7 @@ program
       });
 
       if (input === null) {
-        console.log(chalk.yellow('\nGoodbye! Exiting IUB CLI.\n'));
+        console.log(c.dim('\n  session closed.\n'));
         gracefulExit(0);
         return;
       }
@@ -496,7 +501,7 @@ program
 
       // Handle Slash Commands
       if (lowerCmd === '/exit' || lowerCmd === '/quit') {
-        console.log(chalk.hex('#00A3FF')('\nThanks for using IUB CLI. Happy coding! \n'));
+        console.log(c.dim('\n  session closed. happy coding.\n'));
         gracefulExit(0);
         return;
       }
@@ -523,7 +528,7 @@ program
             agent.getMode()
           );
         } else {
-          console.log(chalk.yellow('\nAll free models currently have zero available quota across all providers.\n'));
+          console.log(c.warn('\n  all free models are out of quota right now. try /local or /config.\n'));
         }
         continue;
       }
@@ -547,11 +552,11 @@ program
           if (fs.existsSync(resolved) && isImageFile(resolved)) {
             capturedPath = resolved;
           } else {
-            console.log(chalk.red(`\nCould not find image file at: ${cleanArg}\n`));
+            console.log(`\n  ${c.danger(g.cross)} ${c.muted('image not found')} ${c.dim(cleanArg)}\n`);
             continue;
           }
         } else {
-          process.stdout.write(chalk.cyan('\nChecking system clipboard for screenshot / image...\n'));
+          process.stdout.write(`\n  ${c.dim('reading the clipboard')}${c.faint(g.ellipsis)}\n`);
           capturedPath = captureClipboardImage();
         }
 
@@ -560,31 +565,20 @@ program
           if (payload) {
             stagedImages.push(payload);
             const kb = (payload.size / 1024).toFixed(1);
-            console.log(
-              '\n' +
-                chalk.bgHex('#002B5C').hex('#00A3FF').bold('  IMAGE STAGED SUCCESSFULLY ') +
-                '\n' +
-                `  ${chalk.gray('File:')} ${chalk.white(path.basename(payload.path))}\n` +
-                `  ${chalk.gray('Format:')} ${chalk.cyan(payload.mimeType)} (${kb} KB)\n` +
-                `  ${chalk.gray('Saved to:')} ${chalk.dim(payload.path)}\n\n` +
-                chalk.green.bold('Ready!') +
-                chalk.white(' Type your question or prompt (e.g. "Explain this error" or "Code this UI") and press Enter.\n')
-            );
+            console.log('');
+            console.log(`  ${c.brand('▌')} ${c.ink.bold('image staged')}`);
+            console.log(`  ${c.brand('▌')} ${c.muted(path.basename(payload.path))} ${c.faint(`${g.dot} ${payload.mimeType} ${g.dot} ${kb} KB`)}`);
+            console.log(`  ${c.brand('▌')} ${c.dim('type a prompt and press enter')}`);
+            console.log('');
           } else {
-            console.log(chalk.yellow('\nCould not read image payload (file might be damaged or larger than 15MB).\n'));
+            console.log(c.warn('\n  could not read that image (missing, damaged, or over 15 MB).\n'));
           }
         } else {
-          console.log(
-            '\n' +
-              chalk.bgHex('#FF9900').black.bold('  NO IMAGE FOUND IN CLIPBOARD ') +
-              '\n' +
-              chalk.white('No image data was found in your clipboard.\n\n') +
-              chalk.yellow('How to paste a screenshot:') +
-              '\n' +
-              `  1. Take a screenshot: ${chalk.bold('Win + Shift + S')} on Windows, or ${chalk.bold('Cmd + Shift + 4')} on macOS\n` +
-              `  2. Return here and run ${chalk.cyan.bold('/image')}\n` +
-              `  3. Or mention an image file: ${chalk.cyan.bold('@screenshot.png')} or drag-and-drop the image path into prompt.\n`
-          );
+          console.log('');
+          console.log(`  ${c.warn('▌')} ${c.ink.bold('no image in clipboard')}`);
+          console.log(`  ${c.warn('▌')} ${c.dim('capture with win+shift+s or cmd+shift+4, then run /image')}`);
+          console.log(`  ${c.warn('▌')} ${c.dim('or mention the file directly: @screenshot.png')}`);
+          console.log('');
         }
         continue;
       }
@@ -607,18 +601,18 @@ program
           agent.getMode()
         );
         const modeChoice = await interactiveSelect<'build' | 'plan'>({
-          message: 'Select Agent Mode (OpenCode Style):',
+          message: 'choose a mode',
           initialValue: agent.getMode(),
           options: [
             {
               value: 'build',
-              label: 'BUILD Mode (Autonomous Full-Stack Coding)',
-              hint: 'Full tool access: inspect, create/update files & run terminal commands',
+              label: `${g.markBuild} build`,
+              hint: 'full tool access · inspects, creates and edits files, runs terminal commands',
             },
             {
               value: 'plan',
-              label: 'PLAN Mode (Senior Architect & Planning)',
-              hint: 'Read-only: inspect files, explore architecture & design step-by-step plans',
+              label: `${g.markPlan} plan`,
+              hint: 'read-only · investigates the codebase and proposes a step-by-step plan',
             },
           ],
         });
@@ -627,7 +621,8 @@ program
           agent.setMode(modeChoice);
           meshNode?.updateState({ mode: modeChoice });
           updateDockedModel(formatProviderLabel(config), config.model, modeChoice);
-          console.log(chalk.green(`\nAgent mode switched to: ${modeChoice === 'build' ? 'BUILD Mode' : 'PLAN Mode'}\n`));
+          const tone = accent(modeChoice);
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('mode')} ${tone(modeChoice)} ${c.faint(`· ${modeChoice === 'build' ? 'writes files and runs commands' : 'read-only · proposes a plan'}`)}\n`);
         }
         continue;
       }
@@ -646,7 +641,7 @@ program
           config.model,
           'plan'
         );
-        console.log(chalk.hex('#FFB300')('\nActive mode switched to PLAN MODE (Senior Architect & Read-Only Planning).\n'));
+        console.log(`\n  ${c.brand(g.tick)} ${c.dim('mode')} ${accent('plan')('plan')} ${c.faint('· read-only · proposes a plan')}\n`);
         continue;
       }
 
@@ -664,7 +659,7 @@ program
           config.model,
           'build'
         );
-        console.log(chalk.hex('#00A3FF')('\nActive mode switched to BUILD MODE (Autonomous Full-Stack Coding & Execution Enabled).\n'));
+        console.log(`\n  ${c.brand(g.tick)} ${c.dim('mode')} ${accent('build')('build')} ${c.faint('· writes files and runs commands')}\n`);
         continue;
       }
 
@@ -725,16 +720,17 @@ program
       if (lowerCmd === '/diff' || lowerCmd === '/changes') {
         const changes = getSessionChanges();
         if (changes.length === 0) {
-          console.log(chalk.yellow('\n No file modifications or creations recorded in this session.\n'));
+          console.log(c.dim('\n  no changes recorded this session.\n'));
         } else {
-          console.log('\n' + chalk.bold.hex('#00A3FF')('Files Modified / Created in this Session:'));
-          console.log(chalk.dim('─'.repeat(60)));
-          changes.forEach((c, idx) => {
-            const status = c.isNew ? chalk.green('[NEW]') : chalk.yellow('[MODIFIED]');
-            const lineCount = c.newContent.split('\n').length;
-            console.log(`  ${idx + 1}. ${status} ${chalk.cyan.bold(c.filePath)} ${chalk.dim(`(${lineCount} lines, ${c.newContent.length} bytes)`)}`);
-          });
-          console.log(chalk.dim('─'.repeat(60)) + '\n');
+          section('changed', `${changes.length} file${changes.length === 1 ? '' : 's'} this session`);
+          for (const change of changes) {
+            const lineCount = change.newContent.split('\n').length;
+            const kind = change.isNew ? c.brand('new') : c.warn('mod');
+            console.log(
+              `  ${kind} ${c.ink(change.filePath)} ${c.dim(`${g.dot} ${lineCount} lines ${g.dot} ${change.newContent.length} bytes`)}`
+            );
+          }
+          console.log('');
         }
         continue;
       }
@@ -742,9 +738,9 @@ program
       if (lowerCmd === '/undo') {
         const result = undoLastChange();
         if (result.success) {
-          console.log(chalk.green(`\n${result.message}\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.muted(result.message)}\n`);
         } else {
-          console.log(chalk.yellow(`\n ${result.message}\n`));
+          console.log(`\n  ${c.faint(g.dot)} ${c.dim(result.message)}\n`);
         }
         continue;
       }
@@ -774,21 +770,18 @@ program
 
       if (lowerCmd === '/detect' || lowerCmd === '/stack') {
         const ctx = detectProjectContext();
-        console.log('\n' + chalk.bold.hex('#00A3FF')('Detected Workspace Environment'));
-        console.log(chalk.dim('─'.repeat(60)));
-        console.log(ctx.summary.split('\n').slice(1).map(l => '  ' + l).join('\n'));
-        console.log(chalk.dim('─'.repeat(60)) + '\n');
+        section('workspace', 'detected stack, package manager and scripts');
+        for (const line of ctx.summary.split('\n').slice(1)) {
+          if (line.trim()) console.log(`  ${c.muted(line.trim())}`);
+        }
+        console.log('');
         continue;
       }
 
       if (lowerCmd === '/compact') {
         const result = agent.compactHistory();
         console.log(
-          chalk.green(
-            `\nConversation history compacted!\n` +
-              `Turns before: ${chalk.yellow(result.turnsBefore)} -> Turns after: ${chalk.green(result.turnsAfter)}\n` +
-              `Context window optimized for faster responses and lower token load.\n`
-          )
+          `\n  ${c.brand(g.tick)} ${c.dim('history compacted')} ${c.faint(`turns ${result.turnsBefore} ${g.arrow} ${result.turnsAfter}`)}\n`
         );
         continue;
       }
@@ -796,47 +789,55 @@ program
       if (lowerCmd === '/session' || lowerCmd === '/status') {
         const changes = getSessionChanges();
         const mem = agent.getHistoryStats();
-        console.log('\n' + chalk.bold.hex('#00A3FF')('Active Session Status (OpenCode Style)'));
-        console.log(chalk.dim('─'.repeat(60)));
-        console.log(`  ${chalk.gray('Provider:')}       ${chalk.bold(formatProviderLabel(config))}`);
-        console.log(`  ${chalk.gray('Active Model:')}   ${chalk.cyan.bold(config.model)}`);
-        console.log(`  ${chalk.gray('Active Mode:')}    ${agent.getMode() === 'build' ? chalk.green.bold('BUILD') : chalk.yellow.bold('PLAN')}`);
-        console.log(`  ${chalk.gray('Working Dir:')}    ${chalk.white(process.cwd())}`);
-        console.log(`  ${chalk.gray('Files Touched:')}  ${chalk.yellow(changes.length)} files`);
-        console.log(`  ${chalk.gray('Auto-Approve:')}   ${safetySession.autoApproveAll ? chalk.green('Enabled (-y)') : chalk.gray('Confirm per action')}`);
-        console.log(`  ${chalk.gray('Memory Turns:')}   ${chalk.cyan(mem.openAIMessageCount + mem.geminiTurnCount)} turns`);
-        console.log(chalk.dim('─'.repeat(60)) + '\n');
+        section('session');
+        console.log(kv('provider', c.muted(formatProviderLabel(config)), 13));
+        console.log(kv('model', c.ink(config.model), 13));
+        console.log(kv('mode', accent(agent.getMode())(agent.getMode()), 13));
+        console.log(kv('workspace', c.muted(process.cwd()), 13));
+        console.log(kv('files', c.muted(`${changes.length} touched`), 13));
+        console.log(
+          kv('approval', safetySession.autoApproveAll ? c.brand('auto (-y)') : c.dim('confirm each action'), 13)
+        );
+        console.log(kv('memory', c.muted(`${mem.openAIMessageCount + mem.geminiTurnCount} turns`), 13));
+        console.log('');
         continue;
       }
 
       if (lowerCmd === '/peers' || lowerCmd === '/mesh') {
         const mesh = getActiveMeshNode();
         if (!mesh) {
-          console.log(chalk.yellow('\nCross-instance mesh is disabled on this instance (--no-mesh).\n'));
+          console.log(c.warn('\n  mesh is disabled on this instance (--no-mesh).\n'));
         } else {
           const allPeers = mesh.listPeers();
           const remotePeers = allPeers.filter((p) => p.nodeId !== mesh.nodeId);
-          console.log('\n' + chalk.bold.hex('#00A3FF')('Cross-Instance Workspace Mesh (Multi-Agent Sync)'));
-          console.log(chalk.dim('─'.repeat(70)));
-          console.log(`  ${chalk.bold('This Instance:')}  [${chalk.cyan.bold(mesh.role.toUpperCase())}] (Node: ${chalk.gray(mesh.nodeId)})`);
-          console.log(`  ${chalk.gray('Workspace:')}      ${mesh.workspace}`);
-          console.log(`  ${chalk.gray('Mesh Status:')}    ${mesh['isHost'] ? chalk.green('Broker Host') : chalk.blue('Peer Client')} on 127.0.0.1:${mesh.port}`);
-          console.log(`  ${chalk.gray('Active Mode:')}   ${mesh.mode === 'build' ? chalk.green('BUILD') : chalk.yellow('PLAN')}`);
-          console.log(chalk.dim('─'.repeat(70)));
+          section('mesh', 'cross-instance workspace sync');
+          console.log(kv('role', c.brandSoft(mesh.role), 11));
+          console.log(kv('node', c.faint(mesh.nodeId), 11));
+          console.log(kv('workspace', c.muted(mesh.workspace), 11));
+          console.log(
+            kv(
+              'status',
+              `${mesh['isHost'] ? c.brand('broker host') : c.muted('peer client')} ${c.faint(`127.0.0.1:${mesh.port}`)}`,
+              11
+            )
+          );
+          console.log(kv('mode', accent(mesh.mode)(mesh.mode), 11));
           if (remotePeers.length === 0) {
-            console.log(chalk.yellow(`  No other IUB CLI instances connected yet.`));
-            console.log(chalk.gray(`  Tip: Open another terminal in your backend/frontend repo and run "iubcli --role backend"!\n`));
+            console.log('');
+            console.log(`  ${c.faint(g.dot)} ${c.dim('no peers connected')}`);
+            console.log(`  ${c.faint(g.dot)} ${c.dim('open another terminal and run iubcli --role backend')}`);
           } else {
-            console.log(chalk.bold(`  Connected Peers (${remotePeers.length}):`));
-            remotePeers.forEach((p, idx) => {
-              const roleBadge = chalk.bold.hex('#00A3FF')(`[${p.role.toUpperCase()}]`);
-              const modeBadge = p.mode === 'build' ? chalk.green('BUILD') : chalk.yellow('PLAN');
-              console.log(`  ${idx + 1}. ${roleBadge} (nodeId: ${chalk.gray(p.nodeId)})`);
-              console.log(`     Workspace: ${chalk.white(p.workspace)}`);
-              console.log(`     Mode: ${modeBadge}  •  Model: ${chalk.cyan(p.model)} (${p.provider})`);
-            });
-            console.log(chalk.dim('─'.repeat(70)) + '\n');
+            console.log('');
+            console.log(`  ${c.dim(`peers ${remotePeers.length}`)}`);
+            for (const peer of remotePeers) {
+              console.log(`  ${c.brand(g.chevron)} ${c.ink(peer.role)} ${c.faint(peer.nodeId)}`);
+              console.log(`    ${c.faint(peer.workspace)}`);
+              console.log(
+                `    ${accent(peer.mode)(mark(peer.mode))} ${accent(peer.mode)(peer.mode)} ${c.faint(g.dot)} ${c.muted(peer.model)} ${c.faint(`(${peer.provider})`)}`
+              );
+            }
           }
+          console.log('');
         }
         continue;
       }
@@ -845,15 +846,15 @@ program
         const parts = trimmed.split(/\s+/);
         const mesh = getActiveMeshNode();
         if (!mesh) {
-          console.log(chalk.yellow('\nMesh is not active on this instance.\n'));
+          console.log(c.warn('\n  mesh is not active on this instance.\n'));
           continue;
         }
         if (parts.length > 1) {
           const newRole = parts.slice(1).join('-').trim();
           mesh.updateState({ role: newRole });
-          console.log(chalk.green(`\nInstance role updated to: [${chalk.bold(newRole)}]\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('role')} ${c.brandSoft(newRole)}\n`);
         } else {
-          console.log(chalk.cyan(`\nCurrent instance role: [${chalk.bold(mesh.role)}] (Usage: /role <frontend|backend|name>)\n`));
+          console.log(`\n  ${c.faint(g.dot)} ${c.dim('role')} ${c.brandSoft(mesh.role)} ${c.faint(`· /role <name>`)}\n`);
         }
         continue;
       }
@@ -861,24 +862,25 @@ program
       if (lowerCmd === '/send' || lowerCmd === '/msg' || lowerCmd.startsWith('/send ') || lowerCmd.startsWith('/msg ')) {
         const parts = trimmed.split(/\s+/);
         if (parts.length < 3) {
-          console.log(chalk.yellow('\nUsage: /send <role|nodeId> <message>\nExample: /send backend Please implement /api/users route.\n'));
+          console.log(`\n  ${c.faint(g.dot)} ${c.dim('usage')} ${c.muted('/send <role|nodeId> <message>')}`);
+          console.log(`  ${c.faint(g.dot)} ${c.dim('example')} ${c.muted('/send backend implement the /api/users route')}\n`);
           continue;
         }
         const target = parts[1];
         const msg = parts.slice(2).join(' ');
         const mesh = getActiveMeshNode();
         if (!mesh) {
-          console.log(chalk.yellow('\nMesh is not active on this instance.\n'));
+          console.log(c.warn('\n  mesh is not active on this instance.\n'));
           continue;
         }
         const result = await mesh.sendMessage(target, msg);
-        console.log(chalk.green(`\n${result}\n`));
+        console.log(`\n  ${c.brand(g.tick)} ${c.muted(result)}\n`);
         continue;
       }
 
       if (lowerCmd === '/clear' || lowerCmd === '/cls' || lowerCmd === '/reset') {
         agent.resetHistory();
-        console.log(chalk.green('Conversation history cleared! Session memory reset.\n'));
+        console.log(`\n  ${c.brand(g.tick)} ${c.dim('memory cleared')}\n`);
         continue;
       }
 
@@ -894,7 +896,7 @@ program
           agent.updateConfig(newConfig);
           meshNode?.updateState({ model: config.model });
           updateDockedModel(formatProviderLabel(config), config.model, agent.getMode());
-          console.log(chalk.green(`\nProvider updated to: ${formatProviderLabel(config)} (${config.model})\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('provider')} ${c.ink(formatProviderLabel(config))} ${c.faint(`· ${config.model}`)}\n`);
         }
         continue;
       }
@@ -911,7 +913,7 @@ program
           agent.updateConfig(newConfig);
           meshNode?.updateState({ model: config.model });
           updateDockedModel(formatProviderLabel(config), config.model, agent.getMode());
-          console.log(chalk.green(`\nConfiguration updated: ${formatProviderLabel(config)} (${config.model})\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('configured')} ${c.ink(formatProviderLabel(config))} ${c.faint(`· ${config.model}`)}\n`);
         }
         continue;
       }
@@ -936,7 +938,7 @@ program
           agent.updateConfig(newConfig);
           meshNode?.updateState({ model: config.model });
           updateDockedModel(formatProviderLabel(config), config.model, agent.getMode());
-          console.log(chalk.green(`\nActive model updated to: ${config.model} [${config.provider.toUpperCase()}]\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('model')} ${c.ink(config.model)} ${c.faint(config.provider.toUpperCase())}\n`);
         }
         continue;
       }
@@ -972,7 +974,7 @@ program
                 config.model,
                 agent.getMode()
               );
-              console.log(chalk.green(`\nActive model updated to: ${config.model} [${config.provider.toUpperCase()}]\n`));
+              console.log(`\n  ${c.brand(g.tick)} ${c.dim('model')} ${c.ink(config.model)} ${c.faint(config.provider.toUpperCase())}\n`);
             }
             continue;
           } else if (query.includes('/') || query.startsWith('gemini-') || query.startsWith('gemma-') || query.startsWith('gpt-')) {
@@ -1004,7 +1006,7 @@ program
                 config.model,
                 agent.getMode()
               );
-              console.log(chalk.green(`\nActive model updated to: ${config.model} [${config.provider.toUpperCase()}]\n`));
+              console.log(`\n  ${c.brand(g.tick)} ${c.dim('model')} ${c.ink(config.model)} ${c.faint(config.provider.toUpperCase())}\n`);
             }
             continue;
           }
@@ -1016,7 +1018,7 @@ program
           agent.updateConfig(newConfig);
           meshNode?.updateState({ model: config.model });
           updateDockedModel(formatProviderLabel(config), config.model, agent.getMode());
-          console.log(chalk.green(`\nActive model updated to: ${config.model} [${config.provider.toUpperCase()}]\n`));
+          console.log(`\n  ${c.brand(g.tick)} ${c.dim('model')} ${c.ink(config.model)} ${c.faint(config.provider.toUpperCase())}\n`);
         }
         continue;
       }
@@ -1027,7 +1029,8 @@ program
       let taskPrompt = trimmed;
 
       if (lowerCmd === '/task' || lowerCmd === '/urgent' || lowerCmd === '/priority') {
-        console.log(chalk.yellow('\nUsage: /task <description>\nExample: /task Fix login form validation\n'));
+        console.log(`\n  ${c.faint(g.dot)} ${c.dim('usage')} ${c.muted('/task <description>')}`);
+        console.log(`  ${c.faint(g.dot)} ${c.dim('example')} ${c.muted('/task fix the login form validation')}\n`);
         continue;
       }
 
@@ -1039,7 +1042,7 @@ program
         taskPrompt = trimmed.replace(/^(urgent|priority|task):\s*/i, '').trim();
       } else if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !/^\/[^\s]+\//.test(trimmed)) {
         const cmdWord = trimmed.split(/\s+/)[0];
-        console.log(chalk.yellow(`\nUnknown command "${cmdWord}". Type ${chalk.cyan('/help')} to see all available commands.\n`));
+        console.log(`\n  ${c.warn(g.warn)} ${c.dim('unknown command')} ${c.ink(cmdWord)} ${c.faint('· /help lists everything')}\n`);
         continue;
       }
 
@@ -1083,7 +1086,7 @@ program
           if (abortController.signal.aborted || hasAborted) {
             // Notice already rendered immediately upon Escape press
           } else {
-            console.log('\n' + chalk.bold.hex('#00A3FF')('IUB CLI:'));
+            console.log(`\n  ${c.brand(g.markBuild)}`);
             console.log(renderMarkdown(reply) + '\n');
           }
         }
@@ -1091,7 +1094,7 @@ program
         if (abortController.signal.aborted || hasAborted) {
           // Notice already rendered immediately upon Escape press
         } else {
-          console.error(chalk.red(`\nAgent Error: ${err.message}\n`));
+          console.error(c.danger(`\n  ${g.cross} agent error ${g.dot} ${err.message}\n`));
         }
       } finally {
         detachEscape();
@@ -1149,10 +1152,15 @@ program
   .command('mode')
   .description('Switch agent mode between BUILD (autonomous coder) and PLAN (architect)')
   .action(async () => {
-    console.log(chalk.bold.hex('#00A3FF')('\nIUB CLI Agent Modes (OpenCode Style):\n'));
-    console.log(`  ${chalk.green.bold('BUILD Mode:')} Autonomous full-stack coder. Inspects, writes files & runs terminal commands.`);
-    console.log(`  ${chalk.yellow.bold('PLAN Mode:')} Senior Architect. Read-only codebase investigation & architectural planning.\n`);
-    console.log(chalk.gray('Use "/mode", "/plan", or "/build" inside interactive chat or launch with "iubcli -M plan".\n'));
+    section('modes', 'two ways to work in the same workspace');
+    console.log('');
+    console.log(`  ${accent('build')(`${g.markBuild} build`)}  ${c.dim('autonomous coder · inspects, writes files, runs commands')}`);
+    console.log(`  ${accent('plan')(`${g.markPlan} plan`)}   ${c.dim('senior architect · read-only investigation and planning')}`);
+    console.log('');
+    console.log(
+      `  ${c.dim('switch with')} ${c.brand('/mode')} ${c.faint(g.dot)} ${c.brand('/plan')} ${c.faint(g.dot)} ${c.brand('/build')} ${c.dim('or launch with')} ${c.brand('iubcli -M plan')}`
+    );
+    console.log('');
   });
 
 // Explicit about subcommand (Developer, GitHub & Project details)
@@ -1223,19 +1231,25 @@ program
     const node = new MeshNode({ role: 'cli-scanner', workspace: process.cwd() });
     await node.start();
     const peers = node.listPeers().filter((p) => p.nodeId !== node.nodeId);
-    console.log('\n' + chalk.bold.hex('#00A3FF')('Cross-Instance Workspace Mesh Status:'));
-    console.log(chalk.dim('─'.repeat(70)));
+    section('mesh', 'cross-instance peers on 127.0.0.1:49152');
     if (peers.length === 0) {
-      console.log(chalk.yellow('  No other active IUB CLI instances detected on 127.0.0.1:49152.'));
-      console.log(chalk.gray('  Start an instance with: iubcli --role frontend or iubcli --role backend\n'));
+      console.log('');
+      console.log(`  ${c.faint(g.dot)} ${c.dim('no other instances detected')}`);
+      console.log(
+        `  ${c.faint(g.dot)} ${c.dim('start one with')} ${c.brand('iubcli --role frontend')} ${c.dim('or')} ${c.brand('iubcli --role backend')}`
+      );
+      console.log('');
     } else {
-      console.log(chalk.bold(`  Active Peers (${peers.length}):`));
+      console.log('');
+      console.log(`  ${c.dim(`${peers.length} active`)}`);
       peers.forEach((p, idx) => {
-        console.log(`  ${idx + 1}. [${chalk.cyan.bold(p.role.toUpperCase())}] (${chalk.gray(p.nodeId)})`);
-        console.log(`     Workspace: ${chalk.white(p.workspace)}`);
-        console.log(`     Mode: ${p.mode.toUpperCase()}  •  Model: ${p.model} (${p.provider})`);
+        console.log(`\n  ${c.faint(String(idx + 1).padStart(2))} ${c.ink(p.role)}  ${c.faint(p.nodeId)}`);
+        console.log(`     ${c.dim('workspace')} ${c.muted(p.workspace)}`);
+        console.log(
+          `     ${c.dim('mode')} ${c.muted(p.mode)} ${c.faint(g.dot)} ${c.dim('model')} ${c.muted(p.model)} ${c.faint(p.provider)}`
+        );
       });
-      console.log(chalk.dim('─'.repeat(70)) + '\n');
+      console.log('');
     }
     node.stop();
     gracefulExit(0);

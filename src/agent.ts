@@ -37,7 +37,7 @@ import { detectProjectContext } from './detector.js';
 import { updateFixedBottomStatus } from './prompt.js';
 import type { ImagePayload } from './image.js';
 import { exploreAndSelectFreeModel } from './explorer.js';
-import chalk from 'chalk';
+import { c, g } from './theme.js';
 
 export type AgentMode = 'build' | 'plan';
 
@@ -1018,7 +1018,7 @@ export class IUBAgent {
     options?: { signal?: AbortSignal; images?: ImagePayload[]; isCascadeRetry?: boolean }
   ): Promise<string> {
     if (options?.signal?.aborted) {
-      return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+      return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
     }
 
     this.resetCascadeAttempts();
@@ -1040,7 +1040,7 @@ export class IUBAgent {
       }
     } catch (err: any) {
       if (options?.signal?.aborted) {
-        return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+        return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
       }
       const nextModel = await this.cascadeModel(
         this.config.model,
@@ -1055,7 +1055,7 @@ export class IUBAgent {
           return await this.chatOpenAI(enrichedInput, retryOpts);
         }
       }
-      return chalk.yellow('\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.');
+      return `\n  ${c.warn(g.warn)} ${c.dim('all free tokens exhausted')} ${c.faint('see the renewal countdown above')}\n`;
     }
   }
 
@@ -1097,7 +1097,7 @@ export class IUBAgent {
     options?: { signal?: AbortSignal; images?: ImagePayload[]; isCascadeRetry?: boolean }
   ): Promise<string> {
     if (options?.signal?.aborted) {
-      return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+      return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
     }
 
     if (!this.geminiClient) {
@@ -1136,7 +1136,7 @@ export class IUBAgent {
 
     while (turnCount < maxTurns) {
       if (options?.signal?.aborted) {
-        return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+        return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
       }
 
       turnCount++;
@@ -1165,7 +1165,7 @@ export class IUBAgent {
       for (const candidateModel of modelCandidates) {
         if (options?.signal?.aborted) {
           spinner.stop();
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
 
         let attempts = 0;
@@ -1174,7 +1174,7 @@ export class IUBAgent {
         while (attempts < maxModelAttempts) {
           if (options?.signal?.aborted) {
             spinner.stop();
-            return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+            return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
           }
 
           attempts++;
@@ -1206,7 +1206,7 @@ export class IUBAgent {
           } catch (err: any) {
             if (options?.signal?.aborted || err?.message === 'ABORTED_BY_USER') {
               spinner.stop();
-              return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+              return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
             }
 
             lastError = err;
@@ -1277,9 +1277,9 @@ export class IUBAgent {
               return await this.chatOpenAI(userInput, retryOpts);
             }
           }
-          return chalk.red(
-            `\nGemini API Key Error: Your API key appears to be invalid or expired.\n` +
-              `Please run ${chalk.yellow('/config')} to update your API key.`
+          return (
+            `\n  ${c.danger(g.cross)} ${c.muted('gemini key invalid or expired')}\n` +
+            `  ${c.dim('run')} ${c.brand('/config')} ${c.dim('to update it')}\n`
           );
         } else {
           const nextModel = await this.cascadeModel(
@@ -1296,9 +1296,7 @@ export class IUBAgent {
               return await this.chatOpenAI(userInput, retryOpts);
             }
           }
-          return chalk.yellow(
-            '\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.'
-          );
+          return `\n  ${c.warn(g.warn)} ${c.dim('all free tokens exhausted')} ${c.faint('see the renewal countdown above')}\n`;
         }
       }
 
@@ -1392,7 +1390,7 @@ export class IUBAgent {
         if (options?.signal?.aborted) {
           pushCancelledFunctionResponses(callIndex);
           this.geminiContents.push({ role: 'user', parts: toolResponseParts });
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
 
         const toolName = call.name;
@@ -1417,7 +1415,7 @@ export class IUBAgent {
         if (options?.signal?.aborted) {
           pushCancelledFunctionResponses(callIndex + 1);
           this.geminiContents.push({ role: 'user', parts: toolResponseParts });
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
       }
 
@@ -1439,7 +1437,7 @@ export class IUBAgent {
     options?: { signal?: AbortSignal; images?: ImagePayload[]; isCascadeRetry?: boolean }
   ): Promise<string> {
     if (options?.signal?.aborted) {
-      return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+      return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
     }
 
     if (!this.openAIClient || !this.config.apiKey) {
@@ -1489,7 +1487,7 @@ export class IUBAgent {
 
     while (turnCount < maxTurns) {
       if (options?.signal?.aborted) {
-        return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+        return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
       }
 
       turnCount++;
@@ -1513,7 +1511,7 @@ export class IUBAgent {
       while (cascadeAttempts < maxCascadeAttempts) {
         if (options?.signal?.aborted) {
           spinner.stop();
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
 
         if (!this.openAIClient) {
@@ -1543,7 +1541,7 @@ export class IUBAgent {
         } catch (err: any) {
           if (options?.signal?.aborted || err?.message === 'ABORTED_BY_USER') {
             spinner.stop();
-            return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+            return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
           }
 
           const errMsg = err?.message || String(err);
@@ -1578,14 +1576,14 @@ export class IUBAgent {
               for (let rem = waitSec; rem > 0; rem--) {
                 if (options?.signal?.aborted) {
                   spinner.stop();
-                  return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+                  return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
                 }
                 const note = `Rolling rate limit cooldown (${rem}s) on [${this.config.model}] • Auto-resuming...`;
-                spinner.text = chalk.cyan(note);
+                spinner.text = c.muted(note);
                 updateFixedBottomStatus(note, { mode: this.mode, model: this.config.model });
                 await new Promise((r) => setTimeout(r, 1000));
               }
-              spinner.text = chalk.cyan(`IUB CLI continuing with [${this.config.model}]...`);
+              spinner.text = c.muted(`continuing with ${this.config.model}`);
               continue;
             }
           }
@@ -1606,14 +1604,14 @@ export class IUBAgent {
               for (let rem = waitSec; rem > 0; rem--) {
                 if (options?.signal?.aborted) {
                   spinner.stop();
-                  return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+                  return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
                 }
                 const note = `Free Zero-Key cooldown (${rem}s) • Tip: /config for instant free Gemini key`;
-                spinner.text = chalk.cyan(note);
+                spinner.text = c.muted(note);
                 updateFixedBottomStatus(note, { mode: this.mode, model: this.config.model });
                 await new Promise((r) => setTimeout(r, 1000));
               }
-              spinner.text = chalk.cyan(`IUB CLI continuing with [${this.config.model}]...`);
+              spinner.text = c.muted(`continuing with ${this.config.model}`);
               continue;
             }
           }
@@ -1644,28 +1642,26 @@ export class IUBAgent {
             if ((this.config.provider as string) === 'gemini') {
               return await this.chatGemini(userInput, { ...options, isCascadeRetry: true });
             }
-            spinner.text = chalk.cyan(`IUB CLI continuing with [${nextModel}]...`);
+            spinner.text = c.muted(`continuing with ${nextModel}`);
             spinner.start();
             continue;
           }
 
           if (lowerErr.includes('401') || lowerErr.includes('invalid_api_key') || lowerErr.includes('user not found')) {
-            return chalk.red(
-              `\nAPI Key Error: Authentication failed for ${this.config.provider}.\n` +
-                `Please run ${chalk.yellow('/provider')} or ${chalk.yellow('/config')} to configure a valid key.`
+            return (
+              `\n  ${c.danger(g.cross)} ${c.muted('authentication failed')} ${c.dim(`for ${this.config.provider}`)}\n` +
+              `  ${c.dim('run')} ${c.brand('/provider')} ${c.dim('or')} ${c.brand('/config')} ${c.dim('to set a valid key')}\n`
             );
           }
 
-          return chalk.yellow(
-            '\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.'
-          );
+          return `\n  ${c.warn(g.warn)} ${c.dim('all free tokens exhausted')} ${c.faint('see the renewal countdown above')}\n`;
         }
       }
 
       spinner.stop();
 
       if (options?.signal?.aborted) {
-        return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+        return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
       }
 
       if (!completion) {
@@ -1678,9 +1674,7 @@ export class IUBAgent {
             return await this.chatOpenAI(userInput, retryOpts);
           }
         }
-        return chalk.yellow(
-          '\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.'
-        );
+        return `\n  ${c.warn(g.warn)} ${c.dim('all free tokens exhausted')} ${c.faint('see the renewal countdown above')}\n`;
       }
 
       const choice = completion.choices?.[0];
@@ -1762,7 +1756,7 @@ export class IUBAgent {
         const toolCall = toolCalls[callIndex];
         if (options?.signal?.aborted) {
           pushCancelledToolResponses(callIndex);
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
 
         const fnObj = (toolCall as any).function;
@@ -1812,7 +1806,7 @@ export class IUBAgent {
 
         if (options?.signal?.aborted) {
           pushCancelledToolResponses(callIndex + 1);
-          return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          return `\n  ${c.warn(g.warn)} ${c.dim('stopped')} ${c.faint('escape pressed · run halted')}\n`;
         }
       }
     }

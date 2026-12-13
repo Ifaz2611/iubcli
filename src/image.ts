@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import cp from 'child_process';
-import chalk from 'chalk';
+import { c, g } from './theme.js';
 
 /**
  * Represents the payload structure for a processed image file.
@@ -75,7 +75,7 @@ export function loadImagePayload(filePath: string): ImagePayload | null {
 
     // Limit image size to 15MB for API safety
     if (stat.size > 15 * 1024 * 1024) {
-      console.log(chalk.yellow(`\nImage "${filePath}" is larger than 15MB. Skipping.\n`));
+      console.log(`\n  ${c.warn(g.warn)} ${c.dim(`${filePath} is over 15 MB`)} ${c.faint('skipping')}\n`);
       return null;
     }
 

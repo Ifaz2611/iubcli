@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { Type } from '@google/genai';
 import { askToolConfirmation, renderToolCall, renderToolResult } from './ui.js';
 import { MeshNode } from './mesh.js';
-import chalk from 'chalk';
+import { c, g } from './theme.js';
 
 // Active mesh node for cross-instance communication
 let activeMeshNode: MeshNode | null = null;
@@ -274,10 +274,10 @@ export async function writeFile(filePath: string, content: string, signal?: Abor
     const lineCount = content.split('\n').length;
     const exists = fs.existsSync(targetFile);
     const summary =
-      `${exists ? chalk.yellow('Update existing file:') : chalk.green('Create new file:')} ${chalk.cyan(filePath)}\n` +
-      `Size: ${content.length} bytes, ${lineCount} lines\n` +
-      `Preview (first 5 lines):\n` +
-      chalk.dim(content.split('\n').slice(0, 5).join('\n'));
+      `${exists ? c.warn('update') : c.brand('create')} ${c.ink(filePath)}\n` +
+      `${c.dim('size')} ${c.muted(`${content.length} bytes ${g.dot} ${lineCount} lines`)}\n` +
+      `${c.dim('preview')}\n` +
+      c.faint(content.split('\n').slice(0, 5).join('\n'));
 
     const decision = await askToolConfirmation('write_file', summary);
 
@@ -285,7 +285,7 @@ export async function writeFile(filePath: string, content: string, signal?: Abor
       return `Action rejected: User declined writing to "${filePath}".`;
     } else if (decision === 'all') {
       safetySession.autoApproveAll = true;
-      console.log(chalk.cyan('Auto-approve enabled for this session.'));
+      console.log(`  ${c.brand(g.tick)} ${c.dim('auto-approve on for this session')}`);
     }
   }
 
@@ -398,16 +398,16 @@ export async function editFile(
   // Ask confirmation if auto-approve is disabled
   if (!safetySession.autoApproveAll) {
     const summary =
-      `${chalk.yellow('Surgically edit file:')} ${chalk.cyan(filePath)}\n` +
-      `Replacing: ${effectiveTarget.split('\n').length} line(s) (${effectiveTarget.length} bytes)\n` +
-      `With: ${effectiveReplacement.split('\n').length} line(s) (${effectiveReplacement.length} bytes)`;
+      `${c.warn('edit')} ${c.ink(filePath)}\n` +
+      `${c.dim('replace')} ${c.muted(`${effectiveTarget.split('\n').length} lines ${g.dot} ${effectiveTarget.length} bytes`)}\n` +
+      `${c.dim('with')}    ${c.muted(`${effectiveReplacement.split('\n').length} lines ${g.dot} ${effectiveReplacement.length} bytes`)}`;
 
     const decision = await askToolConfirmation('edit_file', summary);
     if (decision === 'no') {
       return `Action rejected: User declined editing "${filePath}".`;
     } else if (decision === 'all') {
       safetySession.autoApproveAll = true;
-      console.log(chalk.cyan('Auto-approve enabled for this session.'));
+      console.log(`  ${c.brand(g.tick)} ${c.dim('auto-approve on for this session')}`);
     }
   }
 
@@ -558,14 +558,14 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
 
   // Safety confirmation check
   if (!safetySession.autoApproveAll) {
-    const summary = `${chalk.gray('Shell Command:')} ${chalk.magenta.bold(command)}\n${chalk.gray('Working Directory:')} ${process.cwd()}`;
+    const summary = `${c.dim('shell')} ${c.brandSoft(command)}\n${c.dim('cwd')}   ${c.muted(process.cwd())}`;
     const decision = await askToolConfirmation('run_command', summary);
 
     if (decision === 'no') {
       return `Action rejected: User cancelled execution of command "${command}".`;
     } else if (decision === 'all') {
       safetySession.autoApproveAll = true;
-      console.log(chalk.cyan('Auto-approve enabled for this session.'));
+      console.log(`  ${c.brand(g.tick)} ${c.dim('auto-approve on for this session')}`);
     }
   }
 
@@ -578,9 +578,7 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
 
   if (subCommands.length > 1) {
     console.log(
-      chalk.cyan(
-        `\nContinuous Execution: Running ${chalk.bold(subCommands.length)} commands strictly one by one...`
-      )
+      `\n  ${c.brand(g.chevron)} ${c.dim('running')} ${c.muted(`${subCommands.length} commands`)} ${c.faint('one by one')}`
     );
 
     const stepResults: string[] = [];
@@ -592,7 +590,7 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
       }
 
       const sub = subCommands[i];
-      console.log(chalk.cyan(`\nStep ${i + 1}/${subCommands.length}: ${chalk.bold(sub)}`));
+      console.log(`\n  ${c.faint(g.rail)} ${c.dim(`step ${i + 1}/${subCommands.length}`)} ${c.muted(sub)}`);
 
       const nextDir = parseDirectoryChangeCommand(sub, effectiveCwd);
       if (nextDir) {
@@ -606,7 +604,7 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
 
       // If a step fails, abort subsequent steps immediately so the model can self-heal without wasting time
       if (res.includes('Command exited with status code') || res.includes('Command timed out') || res.includes('failed to start')) {
-        console.log(chalk.yellow(`\nStep ${i + 1} exited with error. Stopping subsequent steps immediately.`));
+        console.log(`\n  ${c.warn(g.warn)} ${c.dim(`step ${i + 1} failed`)} ${c.faint('stopping subsequent steps')}`);
         break;
       }
     }
@@ -614,7 +612,7 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
     return stepResults.join('\n\n');
   }
 
-  console.log(chalk.cyan(`\nRunning command: ${chalk.bold(command)}...`));
+  console.log(`\n  ${c.brand(g.chevron)} ${c.dim('run')} ${c.muted(command)}`);
   return await runActualProcess(command, signal, process.cwd());
 }
 

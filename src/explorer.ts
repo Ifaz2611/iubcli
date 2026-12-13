@@ -19,7 +19,7 @@ import {
   POLLINATIONS_CASCADE_CHAIN,
 } from './models.js';
 import { renderModelExplorationNotice } from './ui.js';
-import chalk from 'chalk';
+import { c, g } from './theme.js';
 
 export interface FreeModelCandidate {
   id: string;
@@ -164,9 +164,7 @@ export async function exploreAndSelectFreeModel(
   }
 
   if (!silent) {
-    process.stdout.write(
-      chalk.cyan('\nExploring all available models across providers to find active free tokens...\n')
-    );
+    process.stdout.write(`\n  ${c.dim('exploring every provider for live free tokens')}${c.faint(g.ellipsis)}\n`);
   }
 
   const geminiKey =
