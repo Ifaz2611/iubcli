@@ -4,7 +4,7 @@ import chalk from 'chalk';
 import Conf from 'conf';
 import stringWidth from 'string-width';
 import { getActiveMeshNode } from './tools.js';
-import { isImageFile, loadImagePayload, type ImagePayload } from './image.js';
+import { isImageFile, loadImagePayload, resolveImagePath, type ImagePayload } from './image.js';
 
 export interface OpenCodePromptOptions {
   mode: 'build' | 'plan';
@@ -1073,7 +1073,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
     const drawClean = () => {
       const termCols = process.stdout.columns || 80;
-      const safeWidth = Math.max(36, termCols - 6);
+      const safeWidth = Math.max(16, termCols - 6);
       const lines: string[] = [];
       lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
 
@@ -1297,7 +1297,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
     // Initial draw without previous-line cursor rollback
     const termCols = process.stdout.columns || 80;
-    const safeWidth = Math.max(36, termCols - 6);
+    const safeWidth = Math.max(16, termCols - 6);
     const initLines = [
       truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth),
       `  ${chalk.hex('#00A3FF').bold('❯')} ${
@@ -2460,7 +2460,7 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
     return { expandedPrompt: rawPrompt, attachedFiles, attachedImages };
   }
 
-  const fileRegex = /(?:^|\s)@([a-zA-Z0-9_\-\.\/\\:]+)/g;
+  const fileRegex = /(?:^|\s)@([a-zA-Z0-9_\-\.\/\\:~]+)/g;
   const fileMatches = Array.from(rawPrompt.matchAll(fileRegex));
   const seenPaths = new Set<string>();
 
@@ -2468,7 +2468,7 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
     if (signal?.aborted) break;
     const rawPath = match[1];
     if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) continue;
-    const resolvedPath = path.resolve(process.cwd(), rawPath);
+    const resolvedPath = resolveImagePath(rawPath);
     if (seenPaths.has(resolvedPath)) continue;
     try {
       if (!fs.existsSync(resolvedPath)) continue;
@@ -2512,12 +2512,13 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
   }
 
   // Also auto-detect drag-and-dropped image files or direct image paths without @
-  const rawImageRegex = /(?:^|\s)["']?([a-zA-Z]:[\\/][^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp)|(?:\.{1,2}[\\/]|[a-zA-Z0-9_\-]+[\\/])[^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp))["']?(?=\s|$)/gi;
+  // Includes Termux/Android storage paths like /sdcard/Pictures/... and ~/storage/...
+  const rawImageRegex = /(?:^|\s)["']?([a-zA-Z]:[\\/][^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp)|(?:\.{1,2}[\\/]|[a-zA-Z0-9_\-]+[\\/]|~[\\/]|\/)[^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp))["']?(?=\s|$)/gi;
   const rawImageMatches = Array.from(rawPrompt.matchAll(rawImageRegex));
   for (const m of rawImageMatches) {
     if (signal?.aborted) break;
     const rawPath = m[1].replace(/["']/g, '').trim();
-    const resolvedPath = path.isAbsolute(rawPath) ? rawPath : path.resolve(process.cwd(), rawPath);
+    const resolvedPath = resolveImagePath(rawPath);
     if (fs.existsSync(resolvedPath) && !attachedImages.some(img => img.path === resolvedPath)) {
       const payload = loadImagePayload(resolvedPath);
       if (payload) {

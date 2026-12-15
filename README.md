@@ -122,6 +122,28 @@ Or run without installing:
 npx iubcli
 ```
 
+### Android (Termux)
+
+IUB CLI runs on Android through [Termux](https://termux.dev/) with Node.js >= 18:
+
+```bash
+pkg install nodejs-lts git
+git clone https://github.com/Ifaz2611/iubcli.git && cd iubcli
+chmod +x dist/index.js
+node dist/index.js        # or: npm install -g .
+```
+
+Optional packages:
+
+- `pkg install termux-api` (plus the Termux:API app) — enables `termux-clipboard-get` for reading text/image paths from the clipboard.
+- `pkg install termux-tools` — provides `termux-setup-storage` so IUB CLI can read images from shared storage such as `/sdcard/Pictures/`.
+
+Termux notes:
+
+- Press **Volume Down + E** to send `Escape` (aborts generation or clears the prompt).
+- Attach images from device storage with `/image /sdcard/Pictures/your-file.png` (or `@/sdcard/Pictures/your-file.png`). Running `/image` with no path tries the clipboard text as an image path, then falls back to the newest image in Termux shared storage.
+- The UI switches to a compact stacked layout on Termux and narrow screens; pass `--mobile` to force it on any terminal.
+
 ### First Run
 
 Start the interactive CLI:
@@ -192,6 +214,7 @@ Options:
       --mesh-port <port> Local port for mesh broker (default: 49152)
       --mesh-token <token> Shared authentication token for mesh
       --no-mesh          Disable cross-instance mesh networking
+      --mobile           Force compact mobile layout for narrow displays
   -h, --help             Display help for command
 
 Commands:

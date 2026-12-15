@@ -44,6 +44,28 @@ iubcli --version
 iubcli --help
 ```
 
+### Android / Termux
+
+Install Node.js and git inside Termux, then run from the repository:
+
+```bash
+pkg install nodejs-lts git
+git clone https://github.com/Ifaz2611/iubcli.git && cd iubcli
+chmod +x dist/index.js
+node dist/index.js        # or: npm install -g .
+```
+
+Optional packages:
+
+- `termux-api` — clipboard text support via `termux-clipboard-get` (also install the Termux:API app).
+- `termux-tools` — includes `termux-setup-storage` for access to `/sdcard/Pictures`, `~/storage/pictures`, and other shared folders.
+
+On a phone:
+
+- Use **Volume Down + E** to send `Escape` (stops generation or clears the input).
+- Attach screenshots with `/image /sdcard/Pictures/Screenshots/your-file.png`, or mention them as `@/sdcard/Pictures/...`.
+- Narrow terminals and Termux automatically use a compact stacked layout; add `--mobile` to force it anywhere.
+
 ---
 
 ## Step 2 — Launch
@@ -167,8 +189,8 @@ iubcli -m gemini-2.5-flash              # override the model for this session
 ### Power-user inputs
 
 - **`@file`** — mention a file to give the agent context (e.g. `@src/index.ts refactor this`)
-- **Paste an image** — clipboard images are attached to your prompt (useful for screenshots of errors/UI)
-- **`Esc`** — abort the current generation
+- **Paste an image** — clipboard images are attached to your prompt (useful for screenshots of errors/UI). On Termux, use `/image <path>` with an image in `/sdcard/Pictures/...` or `~/storage/...`
+- **`Esc`** — abort the current generation (on Termux: **Volume Down + E**)
 
 ---
 

@@ -2,10 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import chalk from 'chalk';
+import stringWidth from 'string-width';
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
 import { interactiveSelect, truncateWithAnsi } from './prompt.js';
 import { getAppVersion } from './config.js';
+import { isTermux } from './image.js';
+import { isCompactLayout } from './platform.js';
 import ora, { Ora } from 'ora';
 
 // Initialize terminal markdown renderer
@@ -68,6 +71,88 @@ function horizontalRule(
   paint: (s: string) => string = chalk.hex(PALETTE.blue).dim
 ): string {
   return paint(char.repeat(Math.max(1, width)));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Responsive quota tables (box table on wide screens, stacked rows on mobile/narrow)
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CellPainter = 'green' | 'white' | 'yellow' | 'cyan' | 'bold' | 'gray';
+
+const CELL_PAINTERS: Record<CellPainter, (s: string) => string> = {
+  green: chalk.green,
+  white: chalk.white,
+  yellow: chalk.yellow,
+  cyan: chalk.cyan,
+  bold: chalk.bold,
+  gray: chalk.gray,
+};
+
+interface QuotaTableRow {
+  cells: string[];
+  paints?: CellPainter[];
+}
+
+interface QuotaTableSpec {
+  headers: string[];
+  rows: QuotaTableRow[];
+}
+
+function renderStackedQuotaTable(spec: QuotaTableSpec, cols: number): void {
+  const maxWidth = Math.max(20, Math.min(cols - 2, 78));
+  const labelWidth = Math.max(...spec.headers.slice(1).map((header) => header.length));
+
+  spec.rows.forEach((row, rowIndex) => {
+    if (rowIndex > 0) console.log('');
+    const model = row.cells[0] ?? '';
+    const modelPainter = row.paints?.[0];
+    const paintedModel = modelPainter ? CELL_PAINTERS[modelPainter](model) : model;
+    console.log(clip(`  ▸ ${paintedModel}`, maxWidth));
+
+    for (let i = 1; i < spec.headers.length; i++) {
+      const value = row.cells[i] ?? '';
+      const painter = row.paints?.[i];
+      const paintedValue = painter ? CELL_PAINTERS[painter](value) : value;
+      const label = `${spec.headers[i]}:`.padEnd(labelWidth + 1);
+      console.log(clip(`      ${chalk.gray(label)} ${paintedValue}`, maxWidth));
+    }
+  });
+}
+
+function renderQuotaTable(spec: QuotaTableSpec, cols = terminalColumns()): void {
+  const widths = spec.headers.map((header, index) =>
+    Math.max(stringWidth(header), ...spec.rows.map((row) => stringWidth(row.cells[index] ?? ''))) + 2
+  );
+  const tableWidth = widths.reduce((sum, width) => sum + width, 0) + widths.length + 1;
+
+  // Collapse to stacked key/value rows on narrow/mobile displays or when the table would overflow.
+  if (isCompactLayout() || cols < 72 || tableWidth > cols) {
+    renderStackedQuotaTable(spec, cols);
+    return;
+  }
+
+  const rule = (left: string, mid: string, right: string) =>
+    chalk.dim(left + widths.map((width) => '─'.repeat(width)).join(mid) + right);
+
+  console.log(rule('┌', '┬', '┐'));
+  console.log(
+    chalk.dim('│') +
+      spec.headers
+        .map((header, index) => chalk.bold(` ${header.padEnd(widths[index] - 2)} `))
+        .join(chalk.dim('│')) +
+      chalk.dim('│')
+  );
+  console.log(rule('├', '┼', '┤'));
+  for (const row of spec.rows) {
+    const cells = widths.map((width, index) => {
+      const value = row.cells[index] ?? '';
+      const padded = ` ${value.padEnd(width - 2)} `;
+      const painter = row.paints?.[index];
+      return painter ? CELL_PAINTERS[painter](padded) : padded;
+    });
+    console.log(chalk.dim('│') + cells.join(chalk.dim('│')) + chalk.dim('│'));
+  }
+  console.log(rule('└', '┴', '┘'));
 }
 
 const WORDMARK = [
@@ -153,6 +238,16 @@ export function printBanner(
     `  ${dim('Commands:')} ` +
       commands.map((command) => chalk.hex(PALETTE.gold).bold(command)).join(dim(' • '))
   );
+  if (isTermux()) {
+    console.log(
+      clip(
+        `  ${dim('Termux:')} ${chalk.hex(PALETTE.gold).bold('Vol Down + E')} ${dim(
+          '= Escape  •  /image <path> attaches /sdcard/Pictures images'
+        )}`,
+        width
+      )
+    );
+  }
   console.log(horizontalRule(width));
 }
 
@@ -609,7 +704,18 @@ export function showHelp(): void {
     ['Web links', 'Include any https://... link to auto-fetch documentation or APIs.'],
     ['Shift + Enter', 'Insert a new line (Alt+Enter or Ctrl+J also work) for multiline writing.'],
     ['Enter', 'Submit your prompt to the active AI agent.'],
-    ['Escape', 'Clear the input buffer while typing; stops the agent immediately while running.'],
+    [
+      'Escape',
+      isTermux()
+        ? 'Clear the input buffer while typing; stops the agent immediately while running. On Termux press Volume Down + E to send Escape.'
+        : 'Clear the input buffer while typing; stops the agent immediately while running.',
+    ],
+    ...((isTermux()
+      ? ([
+          ['Termux keys', 'Use the Termux extra keys row for Esc, Tab, Ctrl, and Alt. Ctrl+C still exits immediately.'],
+          ['Termux image', 'Run pkg install termux-api for clipboard text, or /image /sdcard/Pictures/... after termux-setup-storage.'],
+        ] as Array<[string, string]>)
+      : [])),
   ];
   const controlWidth = 14;
   for (const [label, description] of controls) {
@@ -733,51 +839,82 @@ export function showFreeApiKeyGuide(): void {
  * Show detailed token limits, context windows, and rate limits for ALL supported models across all providers.
  */
 export function showTokenLimitsGuide(): void {
+  const cols = terminalColumns();
   const line = horizontalRule(contentWidth(90));
   console.log('\n' + chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE ') + ' ' + chalk.dim('all models'));
   console.log(chalk.gray('Exact context windows, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI.\n'));
-  if (terminalColumns() < 96) {
-    console.log(chalk.dim('Tip: widen the terminal to 96+ columns to view the quota tables without wrapping.\n'));
+  if (cols < 96) {
+    if (isCompactLayout()) {
+      console.log(chalk.dim('Compact layout: quota details are shown as stacked key/value rows.\n'));
+    } else {
+      console.log(chalk.dim('Tip: widen the terminal to 96+ columns to view the quota tables without wrapping.\n'));
+    }
   }
 
   // 1. Google Gemini Suite
   console.log(chalk.bold.hex('#00A3FF')('1. Google Gemini Suite (Google AI Studio Free Tier)'));
-  console.log(chalk.dim('┌────────────────────────┬────────────────┬──────────────┬──────────────┬──────────────┐'));
-  console.log(chalk.dim('│') + chalk.bold(' Model                  ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Req / Minute ') + chalk.dim('│') + chalk.bold(' Tokens / Min ') + chalk.dim('│') + chalk.bold(' Daily Quota  ') + chalk.dim('│'));
-  console.log(chalk.dim('├────────────────────────┼────────────────┼──────────────┼──────────────┼──────────────┤'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-3.5-flash-lite  ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-3.5-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-3.8-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-3.1-flash-lite  ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' 1,500 RPD    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-2.0-flash       ') + chalk.dim('│') + chalk.white(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 15 RPM       ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.green(' Auto->3.5    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemini-1.5-pro         ') + chalk.dim('│') + chalk.cyan(' 2,097,152 toks ') + chalk.dim('│') + chalk.yellow(' 5 RPM        ') + chalk.dim('│') + chalk.cyan(' 1,000,000 TPM') + chalk.dim('│') + chalk.yellow(' 50 RPD       ') + chalk.dim('│'));
-  console.log(chalk.dim('└────────────────────────┴────────────────┴──────────────┴──────────────┴──────────────┘'));
+  renderQuotaTable(
+    {
+      headers: ['Model', 'Context Window', 'Req / Minute', 'Tokens / Min', 'Daily Quota'],
+      rows: [
+        {
+          cells: ['gemini-3.5-flash-lite', '1,048,576 toks', '15 RPM', '1,000,000 TPM', '1,500 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemini-3.5-flash', '1,048,576 toks', '15 RPM', '1,000,000 TPM', '1,500 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemini-3.8-flash', '1,048,576 toks', '15 RPM', '1,000,000 TPM', '1,500 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemini-3.1-flash-lite', '1,048,576 toks', '30 RPM', '1,000,000 TPM', '1,500 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemini-2.0-flash', '1,048,576 toks', '15 RPM', '1,000,000 TPM', 'Auto->3.5'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemini-1.5-pro', '2,097,152 toks', '5 RPM', '1,000,000 TPM', '50 RPD'],
+          paints: ['green', 'cyan', 'yellow', 'cyan', 'yellow'],
+        },
+      ],
+    },
+    cols
+  );
   console.log(chalk.gray('Daily resets at 00:00 UTC. Gemini 3.5 Flash Lite is the primary autonomous coding model.\n'));
 
   // 2. OpenRouter 100% Free Suite
   console.log(chalk.bold.hex('#00A3FF')('2. 100% Free OpenRouter Models (Zero-Plan Coding Fleet)'));
-  console.log(chalk.dim('┌────────────────────────────────────────────────┬────────────────┬──────────────┬──────────────┐'));
-  console.log(chalk.dim('│') + chalk.bold(' Model                                          ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Rate Limit   ') + chalk.dim('│') + chalk.bold(' Free Tier    ') + chalk.dim('│'));
-  console.log(chalk.dim('├────────────────────────────────────────────────┼────────────────┼──────────────┼──────────────┤'));
-  console.log(chalk.dim('│') + chalk.green(' openrouter/free                                ') + chalk.dim('│') + chalk.white(' 200,000 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 100% Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' particle-ai/particle-1:free                    ') + chalk.dim('│') + chalk.cyan(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3-ultra-550b:free              ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' google/gemma-4-31b-it:free                     ') + chalk.dim('│') + chalk.white(' 262,144 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 256K Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' google/gemma-4-26b-a4b-it:free                 ') + chalk.dim('│') + chalk.white(' 262,144 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' MoE Free     ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3.5-lightning:free             ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Fast 1M Free ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3.5-super-vl:free              ') + chalk.dim('│') + chalk.cyan(' 1,000,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Vision 1M    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' nvidia/nemotron-3-nano-omni-30b-a3b:free       ') + chalk.dim('│') + chalk.white(' 256,000 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Reasoning    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' baidu/ernie-5.5-flash-preview:free             ') + chalk.dim('│') + chalk.cyan(' 1,024,000 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' inclusionai/ling-3.2-flash:free                ') + chalk.dim('│') + chalk.cyan(' 1,048,576 toks ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 1M Free      ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' meta-llama/llama-3.3-70b-instruct:free         ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' qwen/qwen-2.5-coder-32b-instruct:free         ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Code 32K     ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' mistralai/mistral-small-24b-instruct-2501:free ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Small 32K    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' deepseek/deepseek-r1:free                      ') + chalk.dim('│') + chalk.white(' 163,840 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' R1 Free      ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' deepseek/deepseek-chat:free                    ') + chalk.dim('│') + chalk.white(' 64,000 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Chat Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' mistralai/devstral-2512:free                   ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' liquid/lfm-3-1.7b:free                         ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' Edge Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' recursive/flint-v1.0:free                      ') + chalk.dim('│') + chalk.white(' 131,072 toks   ') + chalk.dim('│') + chalk.yellow(' 20 RPM        ') + chalk.dim('│') + chalk.green(' 128K Free    ') + chalk.dim('│'));
-  console.log(chalk.dim('└────────────────────────────────────────────────┴────────────────┴──────────────┴──────────────┘'));
+  renderQuotaTable(
+    {
+      headers: ['Model', 'Context Window', 'Rate Limit', 'Free Tier'],
+      rows: [
+        { cells: ['openrouter/free', '200,000 toks', '20 RPM', '100% Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['particle-ai/particle-1:free', '1,048,576 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['nvidia/nemotron-3-ultra-550b:free', '1,000,000 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['google/gemma-4-31b-it:free', '262,144 toks', '20 RPM', '256K Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['google/gemma-4-26b-a4b-it:free', '262,144 toks', '20 RPM', 'MoE Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['nvidia/nemotron-3.5-lightning:free', '1,000,000 toks', '20 RPM', 'Fast 1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['nvidia/nemotron-3.5-super-vl:free', '1,000,000 toks', '20 RPM', 'Vision 1M'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['nvidia/nemotron-3-nano-omni-30b-a3b:free', '256,000 toks', '20 RPM', 'Reasoning'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['baidu/ernie-5.5-flash-preview:free', '1,024,000 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['inclusionai/ling-3.2-flash:free', '1,048,576 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
+        { cells: ['meta-llama/llama-3.3-70b-instruct:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['qwen/qwen-2.5-coder-32b-instruct:free', '32,768 toks', '20 RPM', 'Code 32K'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['mistralai/mistral-small-24b-instruct-2501:free', '32,768 toks', '20 RPM', 'Small 32K'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['deepseek/deepseek-r1:free', '163,840 toks', '20 RPM', 'R1 Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['deepseek/deepseek-chat:free', '64,000 toks', '20 RPM', 'Chat Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['mistralai/devstral-2512:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['liquid/lfm-3-1.7b:free', '32,768 toks', '20 RPM', 'Edge Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        { cells: ['recursive/flint-v1.0:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
+      ],
+    },
+    cols
+  );
   console.log(chalk.gray('100% Free on OpenRouter with zero credit card required. Free tier rate limits reset daily.\n'));
 
   // 3. DeepSeek Platform Frontier Models
@@ -788,15 +925,34 @@ export function showTokenLimitsGuide(): void {
 
   // 4. Groq Cloud Ultra-Fast Free Suite
   console.log(chalk.bold.hex('#00A3FF')('4. Groq Cloud Free Tier (console.groq.com)'));
-  console.log(chalk.dim('┌──────────────────────────────┬────────────────┬──────────────┬──────────────┬──────────────┐'));
-  console.log(chalk.dim('│') + chalk.bold(' Model                        ') + chalk.dim('│') + chalk.bold(' Context Window ') + chalk.dim('│') + chalk.bold(' Req / Minute ') + chalk.dim('│') + chalk.bold(' Tokens / Min ') + chalk.dim('│') + chalk.bold(' Daily Quota  ') + chalk.dim('│'));
-  console.log(chalk.dim('├──────────────────────────────┼────────────────┼──────────────┼──────────────┼──────────────┤'));
-  console.log(chalk.dim('│') + chalk.green(' llama-3.3-70b-versatile      ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 6,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' qwen-2.5-coder-32b           ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 6,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' llama-3.1-8b-instant         ') + chalk.dim('│') + chalk.white(' 128,000 toks   ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 20,000 TPM   ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' mixtral-8x7b-32768           ') + chalk.dim('│') + chalk.white(' 32,768 toks    ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 5,000 TPM    ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
-  console.log(chalk.dim('│') + chalk.green(' gemma2-9b-it                 ') + chalk.dim('│') + chalk.white(' 8,192 toks     ') + chalk.dim('│') + chalk.yellow(' 30 RPM       ') + chalk.dim('│') + chalk.cyan(' 15,000 TPM   ') + chalk.dim('│') + chalk.green(' 14,400 RPD   ') + chalk.dim('│'));
-  console.log(chalk.dim('└──────────────────────────────┴────────────────┴──────────────┴──────────────┴──────────────┘'));
+  renderQuotaTable(
+    {
+      headers: ['Model', 'Context Window', 'Req / Minute', 'Tokens / Min', 'Daily Quota'],
+      rows: [
+        {
+          cells: ['llama-3.3-70b-versatile', '128,000 toks', '30 RPM', '6,000 TPM', '14,400 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['qwen-2.5-coder-32b', '128,000 toks', '30 RPM', '6,000 TPM', '14,400 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['llama-3.1-8b-instant', '128,000 toks', '30 RPM', '20,000 TPM', '14,400 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['mixtral-8x7b-32768', '32,768 toks', '30 RPM', '5,000 TPM', '14,400 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+        {
+          cells: ['gemma2-9b-it', '8,192 toks', '30 RPM', '15,000 TPM', '14,400 RPD'],
+          paints: ['green', 'white', 'yellow', 'cyan', 'green'],
+        },
+      ],
+    },
+    cols
+  );
   console.log(chalk.gray('Groq delivers 500+ tokens/second inference with a generous 14,400 requests/day free quota!\n'));
 
   // 5. Frontier Flagship Coding Agents (BYOK)

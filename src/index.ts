@@ -54,7 +54,15 @@ import {
 } from './prompt.js';
 import { detectProjectContext } from './detector.js';
 import { MeshNode } from './mesh.js';
-import { captureClipboardImage, loadImagePayload, isImageFile, type ImagePayload } from './image.js';
+import {
+  captureClipboardImage,
+  loadImagePayload,
+  isImageFile,
+  isTermux,
+  resolveImagePath,
+  type ImagePayload,
+} from './image.js';
+import { describePlatform, setMobileMode } from './platform.js';
 import { exploreAndSelectFreeModel } from './explorer.js';
 
 // Ensure terminal viewport & mesh connections are cleanly restored on process exit
@@ -135,8 +143,26 @@ async function runDoctorDiagnostics(config: IUBCLIConfig): Promise<void> {
   checks.push({
     name: 'OS & Execution Shell',
     status: 'ok',
-    detail: `${process.platform} (${process.arch}) with non-interactive child process safety`,
+    detail: `${describePlatform()} with non-interactive child process safety`,
   });
+
+  if (isTermux()) {
+    let hasTermuxClipboard = false;
+    try {
+      execSync('command -v termux-clipboard-get', {
+        stdio: ['ignore', 'ignore', 'ignore'],
+        timeout: 2000,
+      });
+      hasTermuxClipboard = true;
+    } catch {}
+    checks.push({
+      name: 'Termux Clipboard',
+      status: hasTermuxClipboard ? 'ok' : 'warn',
+      detail: hasTermuxClipboard
+        ? 'termux-clipboard-get available (text/path clipboard; use /image <path> for images)'
+        : 'Install Termux:API app and run "pkg install termux-api" for clipboard text support',
+    });
+  }
 
   renderDoctorReport(checks);
 }
@@ -250,11 +276,14 @@ function attachEscapeListener(onEscape: () => void): () => void {
 }
 
 const program = new Command();
+const versionLabel = isTermux()
+  ? `${getAppVersion()} (termux android/${process.arch})`
+  : getAppVersion();
 
 program
   .name('iubcli')
   .description('IUB CLI — Next-Gen Autonomous BYOK terminal coding agent.')
-  .version(getAppVersion(), '-v, --version', 'Output the current version')
+  .version(versionLabel, '-v, --version', 'Output the current version')
   .option('-m, --model <model>', 'Override model for this session')
   .option('-M, --mode <mode>', 'Execution mode: "build" (default) or "plan"', 'build')
   .option('-p, --prompt <prompt>', 'Run a single prompt and exit')
@@ -263,7 +292,11 @@ program
   .option('--mesh-port <port>', 'Local port for mesh broker', '49152')
   .option('--mesh-token <token>', 'Shared authentication token for mesh')
   .option('--no-mesh', 'Disable cross-instance mesh networking')
+  .option('--mobile', 'Force compact mobile layout for narrow terminal displays')
   .action(async (options) => {
+    if (options.mobile) {
+      setMobileMode(true);
+    }
     const rawMode = String(options.mode || 'build').toLowerCase().trim();
     if (rawMode !== 'build' && rawMode !== 'plan') {
       console.error(chalk.red(`\nInvalid --mode "${options.mode}". Expected "build" or "plan".\n`));
@@ -543,7 +576,7 @@ program
 
         if (rawArg.length > 0) {
           const cleanArg = rawArg.replace(/^["']|["']$/g, '').trim();
-          const resolved = path.isAbsolute(cleanArg) ? cleanArg : path.resolve(process.cwd(), cleanArg);
+          const resolved = resolveImagePath(cleanArg);
           if (fs.existsSync(resolved) && isImageFile(resolved)) {
             capturedPath = resolved;
           } else {
@@ -573,6 +606,20 @@ program
           } else {
             console.log(chalk.yellow('\nCould not read image payload (file might be damaged or larger than 15MB).\n'));
           }
+        } else if (isTermux()) {
+          console.log(
+            '\n' +
+              chalk.bgHex('#FF9900').black.bold('  NO IMAGE FOUND IN TERMUX CLIPBOARD / STORAGE ') +
+              '\n' +
+              chalk.white('Termux clipboard exposes text only, not image data.\n\n') +
+              chalk.yellow('How to attach a screenshot on Termux:') +
+              '\n' +
+              `  1. Give Termux storage access: ${chalk.cyan.bold('termux-setup-storage')}\n` +
+              `  2. Save or receive the image under ${chalk.bold('/sdcard/Pictures/')} (Android screenshots often land in ${chalk.bold('/sdcard/Pictures/Screenshots/')})\n` +
+              `  3. Run ${chalk.cyan.bold('/image /sdcard/Pictures/your-file.png')} or mention ${chalk.cyan.bold('@/sdcard/Pictures/your-file.png')}\n` +
+              `  4. Optional clipboard text: install the Termux:API app and run ${chalk.cyan.bold('pkg install termux-api')}, then copy an image path and run ${chalk.cyan.bold('/image')}\n` +
+              `  5. Any image inside ${chalk.bold('~/storage/')} also works with ${chalk.cyan.bold('/image <path>')}\n`
+          );
         } else {
           console.log(
             '\n' +

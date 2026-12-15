@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import cp from 'child_process';
 import chalk from 'chalk';
@@ -15,6 +16,44 @@ export interface ImagePayload {
 
 // Set of supported image file extensions for fast O(1) lookup
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
+
+/**
+ * Detects whether IUB CLI is running inside Termux on Android.
+ * Termux sets TERMUX_VERSION and PREFIX points inside com.termux.
+ */
+export function isTermux(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (typeof env.TERMUX_VERSION === 'string' && env.TERMUX_VERSION.trim().length > 0) {
+    return true;
+  }
+  return typeof env.PREFIX === 'string' && env.PREFIX.includes('com.termux');
+}
+
+/**
+ * Expands a user-supplied image path (quotes, file:// URI, ~) into a local path.
+ */
+export function resolveImagePath(rawPath: string): string {
+  let value = rawPath.trim();
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^file:\/\//i.test(value)) {
+    try {
+      value = decodeURIComponent(value.replace(/^file:\/\//i, ''));
+    } catch {
+      value = value.replace(/^file:\/\//i, '');
+    }
+  }
+  if (value === '~') {
+    return os.homedir();
+  }
+  if (value.startsWith('~/') || value.startsWith('~\\')) {
+    value = path.join(os.homedir(), value.slice(2));
+  }
+  return path.isAbsolute(value) ? value : path.resolve(process.cwd(), value);
+}
 
 /**
  * Checks if a given file path has a supported image extension.
@@ -61,8 +100,8 @@ export function getImageMimeType(filePath: string): string {
  */
 export function loadImagePayload(filePath: string): ImagePayload | null {
   try {
-    // Resolve the absolute path relative to the current working directory
-    const resolved = path.resolve(process.cwd(), filePath);
+    // Resolve the absolute path (supports ~, quotes, file:// URIs, and relative paths)
+    const resolved = resolveImagePath(filePath);
     
     // Check if file exists and is actually a file (not a directory)
     if (!fs.existsSync(resolved)) return null;
@@ -97,11 +136,130 @@ export function loadImagePayload(filePath: string): ImagePayload | null {
 }
 
 /**
- * Captures an image directly from the system clipboard across Windows, macOS, and Linux.
- * Saves the extracted image as a PNG file and returns its absolute path.
+ * Common Termux/Android directories where screenshots and downloaded images land.
+ */
+const TERMUX_STORAGE_DIRS = [
+  path.join(os.homedir(), 'storage', 'pictures'),
+  path.join(os.homedir(), 'storage', 'pictures', 'Screenshots'),
+  path.join(os.homedir(), 'storage', 'dcim'),
+  path.join(os.homedir(), 'storage', 'dcim', 'Camera'),
+  path.join(os.homedir(), 'storage', 'dcim', 'Screenshots'),
+  path.join(os.homedir(), 'storage', 'downloads'),
+  '/sdcard/Pictures',
+  '/sdcard/Pictures/Screenshots',
+  '/sdcard/DCIM',
+  '/sdcard/DCIM/Camera',
+  '/sdcard/DCIM/Screenshots',
+  '/sdcard/Download',
+  '/storage/emulated/0/Pictures',
+  '/storage/emulated/0/Pictures/Screenshots',
+  '/storage/emulated/0/DCIM',
+  '/storage/emulated/0/DCIM/Camera',
+  '/storage/emulated/0/DCIM/Screenshots',
+  '/storage/emulated/0/Download',
+];
+
+function saveImageCopy(sourcePath: string, outDir: string): string | null {
+  try {
+    if (!fs.existsSync(sourcePath)) return null;
+    const stat = fs.statSync(sourcePath);
+    if (!stat.isFile() || stat.size === 0) return null;
+    if (!isImageFile(sourcePath)) return null;
+    const ext = path.extname(sourcePath).toLowerCase() || '.png';
+    const outPath = path.resolve(outDir, `screenshot_${Date.now()}${ext}`);
+    fs.copyFileSync(sourcePath, outPath);
+    return fs.existsSync(outPath) && fs.statSync(outPath).size > 0 ? outPath : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Finds the most recently modified image file in Termux shared storage.
+ * Exported for tests and reuse by the Termux fallback path.
+ */
+export function findLatestTermuxImage(dirs: string[] = TERMUX_STORAGE_DIRS): string | null {
+  let latestPath: string | null = null;
+  let latestMtime = -1;
+  const seen = new Set<string>();
+
+  for (const dir of dirs) {
+    let resolvedDir: string;
+    try {
+      resolvedDir = path.resolve(dir);
+      if (seen.has(resolvedDir)) continue;
+      seen.add(resolvedDir);
+      if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(resolvedDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const candidate = path.join(resolvedDir, entry.name);
+      if (!isImageFile(candidate)) continue;
+      try {
+        const stat = fs.statSync(candidate);
+        if (stat.size === 0) continue;
+        if (stat.mtimeMs > latestMtime) {
+          latestMtime = stat.mtimeMs;
+          latestPath = candidate;
+        }
+      } catch {}
+    }
+  }
+
+  return latestPath;
+}
+
+/**
+ * Termux fallback: Termux clipboard API only exposes text, not image data.
+ * 1. Read clipboard text via `termux-clipboard-get` and accept it if it points to an image file.
+ * 2. Otherwise pick the newest image from shared Termux storage (/sdcard/Pictures, DCIM, Download, ...).
+ */
+function captureTermuxImage(outDir: string): string | null {
+  try {
+    const clipText = cp
+      .execSync('termux-clipboard-get', {
+        encoding: 'utf8',
+        timeout: 3000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      .trim();
+    if (clipText) {
+      const firstLine = clipText.split(/\r?\n/)[0]?.trim() || '';
+      if (firstLine && !/^https?:\/\//i.test(firstLine)) {
+        const candidate = resolveImagePath(firstLine);
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile() && isImageFile(candidate)) {
+          const saved = saveImageCopy(candidate, outDir);
+          if (saved) return saved;
+        }
+      }
+    }
+  } catch {
+    // termux-clipboard-get missing (termux-api not installed) or failed; fall through to storage.
+  }
+
+  const latest = findLatestTermuxImage();
+  if (latest) {
+    return saveImageCopy(latest, outDir);
+  }
+  return null;
+}
+
+/**
+ * Captures an image directly from the system clipboard across Windows, macOS, Linux, and Termux.
+ * Saves the extracted image as an image file and returns its absolute path.
  * 
  * @param customOutDir - Optional custom directory to save the screenshot. Defaults to `.iubcli/screenshots` in the CWD.
- * @returns The absolute path to the saved PNG file, or null if no image was found or extraction failed.
+ * @returns The absolute path to the saved image file, or null if no image was found or extraction failed.
  */
 export function captureClipboardImage(customOutDir?: string): string | null {
   // Determine the output directory and ensure it exists
@@ -112,6 +270,13 @@ export function captureClipboardImage(customOutDir?: string): string | null {
     }
   } catch {
     // Ignore directory creation errors (e.g., permission issues), though it may cause later failures
+  }
+
+  // ==========================================
+  // TERMUX / ANDROID IMPLEMENTATION
+  // ==========================================
+  if (isTermux()) {
+    return captureTermuxImage(outDir);
   }
 
   // Generate a unique filename using the current timestamp

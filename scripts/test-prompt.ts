@@ -50,6 +50,21 @@ const cases: PromptCase[] = [
     keys: ['line one', '\x1b[13;2u', 'line two', '\n'],
     expected: 'line one\nline two',
   },
+  {
+    name: 'Termux extra keys: Ctrl+U / Ctrl+A / Ctrl+E edit the input buffer',
+    keys: ['junk', '\x15', 'abc', '\x01', 'X', '\x05', 'Y', '\r'],
+    expected: 'XabcY',
+  },
+  {
+    name: 'Termux arrows: SS3 left/right navigate the input buffer',
+    keys: ['abc', '\x1bOD', 'X', '\x1bOC', 'Y', '\r'],
+    expected: 'abXcY',
+  },
+  {
+    name: 'Termux Tab key inserts spacing inside a non-empty prompt',
+    keys: ['hi', '\t', 'there', '\n'],
+    expected: 'hi  there',
+  },
 ];
 
 async function runCase(testCase: PromptCase): Promise<void> {
