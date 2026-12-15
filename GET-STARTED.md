@@ -18,8 +18,10 @@ It has two modes:
 ## Prerequisites
 
 - **Node.js >= 18** — check with `node --version`
-- A terminal emulator (Windows Terminal, iTerm2, Windows Terminal/PowerShell, etc.)
+- A terminal emulator (Windows Terminal, iTerm2, macOS/Linux Terminal, or Termux on Android)
 - An API key from a provider (see [Choose a provider](#step-3-choose-a-provider)), **or** nothing at all for the built-in zero-key fallback
+
+IUB CLI supports desktop terminals and Android devices running [Termux](https://termux.dev/).
 
 ---
 
@@ -46,13 +48,13 @@ iubcli --help
 
 ### Android / Termux
 
-Install Node.js and git inside Termux, then run from the repository:
+Install Node.js and git inside Termux, then install IUB CLI globally:
 
 ```bash
+pkg update && pkg upgrade
 pkg install nodejs-lts git
-git clone https://github.com/Ifaz2611/iubcli.git && cd iubcli
-chmod +x dist/index.js
-node dist/index.js        # or: npm install -g .
+npm install -g iubcli
+iubcli
 ```
 
 Optional packages:
@@ -65,6 +67,17 @@ On a phone:
 - Use **Volume Down + E** to send `Escape` (stops generation or clears the input).
 - Attach screenshots with `/image /sdcard/Pictures/Screenshots/your-file.png`, or mention them as `@/sdcard/Pictures/...`.
 - Narrow terminals and Termux automatically use a compact stacked layout; add `--mobile` to force it anywhere.
+
+To run the source checkout instead of the npm package:
+
+```bash
+git clone https://github.com/Ifaz2611/iubcli.git
+cd iubcli
+npm install
+npm run build
+npm link
+iubcli
+```
 
 ---
 
@@ -210,6 +223,9 @@ For vulnerability reporting, see [SECURITY.md](SECURITY.md).
 | Problem | Fix |
 |---|---|
 | `command not found: iubcli` | Reinstall globally, or use `npx iubcli` |
+| Termux cannot access phone photos | Install `termux-tools`, run `termux-setup-storage`, then grant storage permission |
+| `/image` cannot find a screenshot | Pass an exact shared-storage path such as `/sdcard/Pictures/your-file.png` or `~/storage/pictures/your-file.png` |
+| Termux UI feels too wide | It automatically switches to compact mobile layout; use `--mobile` to force that layout in another terminal |
 | Auth/quota errors | Run `iubcli doctor`, `/explore` to find free models, or switch provider with `/provider` |
 | Model gives poor tool calls | Try Gemini or a stronger model — weaker free models struggle with tool use |
 | UI glitches | Update to the latest version: `npm install -g iubcli@latest` |

@@ -25,7 +25,7 @@
 
 ## Overview
 
-**IUB CLI** (`iubcli`) is an open-source, serverless terminal coding assistant designed for developers
+**IUB CLI** (`iubcli`) is an open-source, serverless terminal coding assistant designed for developers on desktop and mobile.
 
 It combines a local terminal UI with provider-backed model calls, giving you an agent that can inspect a workspace, plan changes, edit files, run commands, fetch documentation, and coordinate with other local CLI instances.
 
@@ -37,6 +37,15 @@ Core design points:
 - **Auto-cascade:** rotates through available free models when quotas or rate limits are hit.
 - **Local-first:** configuration is stored on your machine through `conf`; there is no hosted middleman.
 - **Zero-key fallback:** if no provider is configured in a non-interactive run, IUB CLI can start with a built-in free starter endpoint or detect local Ollama.
+- **Termux support:** IUB CLI runs on Android phones through Termux, with a compact mobile layout and Android/Termux image handling.
+
+### Supported Platforms
+
+| Platform | Support |
+| --- | --- |
+| Windows, macOS, Linux | Full interactive CLI support |
+| Android with Termux | Full CLI support, including compact mobile layout, shared-storage images, and Termux keyboard escape handling |
+| Narrow terminals | Compact stacked layout, automatically enabled below 72 columns or with `--mobile` |
 
 ---
 
@@ -127,16 +136,27 @@ npx iubcli
 IUB CLI runs on Android through [Termux](https://termux.dev/) with Node.js >= 18:
 
 ```bash
+pkg update && pkg upgrade
 pkg install nodejs-lts git
-git clone https://github.com/Ifaz2611/iubcli.git && cd iubcli
-chmod +x dist/index.js
-node dist/index.js        # or: npm install -g .
+npm install -g iubcli
+iubcli
 ```
 
 Optional packages:
 
 - `pkg install termux-api` (plus the Termux:API app) — enables `termux-clipboard-get` for reading text/image paths from the clipboard.
 - `pkg install termux-tools` — provides `termux-setup-storage` so IUB CLI can read images from shared storage such as `/sdcard/Pictures/`.
+
+To install and run the latest source directly:
+
+```bash
+git clone https://github.com/Ifaz2611/iubcli.git
+cd iubcli
+npm install
+npm run build
+npm link
+iubcli
+```
 
 Termux notes:
 
@@ -346,6 +366,7 @@ iubcli/
 │   ├── explorer.ts    # free-model discovery
 │   ├── detector.ts    # project stack detection
 │   ├── image.ts       # clipboard/file image payload loading
+│   ├── platform.ts     # desktop, narrow-terminal, and Termux layout detection
 │   └── mesh.ts        # cross-instance peer networking
 ├── icon/
 │   └── icon.svg       # project logo and favicon source
@@ -354,6 +375,7 @@ iubcli/
 │   ├── test-image.ts
 │   ├── test-box.ts
 │   ├── test-mesh.ts
+│   ├── test-termux.ts
 │   └── test-gemini-tools.ts
 ├── package.json
 ├── tsconfig.json
@@ -394,7 +416,7 @@ Package scripts:
 - `npm run build` - bundle with `tsup`
 - `npm run dev` - watch-mode bundling
 - `npm run typecheck` - TypeScript check
-- `npm test` - run local tool/image/box test scripts
+- `npm test` - run local agent, prompt, tool, image, box, Termux/mobile, mesh, and abort test scripts
 - `npm start` - run the built CLI
 - `npm run prepublishOnly` - typecheck, test, and build before publish
 

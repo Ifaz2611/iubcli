@@ -20,6 +20,15 @@ Thanks for your interest in contributing! IUB CLI is an open-source terminal cod
 
 - Node.js >= 18
 - npm (comes with Node.js)
+- Desktop terminal or Android with Termux for platform-specific testing
+
+For Termux development:
+
+```bash
+pkg update && pkg upgrade
+pkg install nodejs-lts git
+pkg install termux-api termux-tools  # optional: clipboard and shared-storage testing
+```
 
 ### Get the code
 
@@ -34,7 +43,7 @@ npm install
 ```bash
 npm run dev        # watch-mode bundling with tsup
 npm run typecheck  # TypeScript check (tsc --noEmit)
-npm test           # run the local test scripts (agent, prompt, tools, image, box)
+npm test           # run agent, prompt, tools, image, box, Termux/mobile, mesh, and abort tests
 npm run build      # production bundle into dist/
 npm start          # run the built CLI
 npm link           # link globally for manual testing as `iubcli`
@@ -45,6 +54,8 @@ Before opening a PR, run:
 ```bash
 npm run typecheck && npm test && npm run build
 ```
+
+Changes to layout, keyboard handling, platform detection, or image loading should also be tested in Termux when possible. The existing suite includes Termux and mobile checks in `scripts/test-termux.ts`.
 
 ---
 
@@ -62,6 +73,7 @@ src/
 ├── explorer.ts    # free-model discovery
 ├── detector.ts    # project stack detection
 ├── image.ts       # clipboard/file image payload loading
+├── platform.ts     # desktop, narrow-terminal, and Termux layout detection
 └── mesh.ts        # cross-instance peer networking
 scripts/           # local test scripts run by `npm test`
 ```
@@ -116,7 +128,7 @@ Open an issue with:
 
 - IUB CLI version (`iubcli --version`)
 - Node.js version (`node --version`)
-- OS / terminal
+- OS / terminal (for example Windows, macOS, Linux, or Android/Termux)
 - What you did, what you expected, what happened
 - Relevant logs or error output (redact API keys!)
 
