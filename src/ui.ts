@@ -5,7 +5,8 @@ import chalk from 'chalk';
 import stringWidth from 'string-width';
 import { marked } from 'marked';
 import { markedTerminal } from 'marked-terminal';
-import { interactiveSelect, truncateWithAnsi } from './prompt.js';
+import { interactiveSelect, stripTerminalEscapes, truncateWithAnsi } from './prompt.js';
+import { resolveWorkspacePath } from './tools.js';
 import { getAppVersion } from './config.js';
 import { isTermux } from './image.js';
 import { isCompactLayout } from './platform.js';
@@ -25,10 +26,11 @@ marked.use(
  * Render Markdown content for console output.
  */
 export function renderMarkdown(content: string): string {
+  const safeContent = stripTerminalEscapes(content);
   try {
-    return marked(content).toString().trim();
+    return marked(safeContent).toString().trim();
   } catch {
-    return content;
+    return safeContent;
   }
 }
 
@@ -201,20 +203,17 @@ export function printBanner(
     console.log('');
     const tagline =
       cols >= 76
-        ? 'Next-Gen Autonomous BYOK Terminal Coding Agent'
-        : 'Autonomous BYOK Coding Agent';
+        ? 'Next-Gen Agentic Terminal Coding Agent'
+        : 'Agentic Terminal Coding Agent';
     console.log(`  ${versionBadge} ${chalk.hex(PALETTE.blue)(tagline)} ${modeBadge}`);
   } else if (cols >= 40) {
     console.log(`  ${brand('IUB')} ${gold('CLI')}  ${shortVersionBadge} ${modeBadge}`);
-    console.log(`  ${chalk.hex(PALETTE.blue)('Autonomous BYOK coding agent')}`);
+    console.log(`  ${chalk.hex(PALETTE.blue)('Agentic terminal coding agent')}`);
   } else {
     console.log(`  ${brand('IUB')} ${gold('CLI')} ${dim(`v${getAppVersion()}`)}`);
   }
 
-  console.log(
-    `  ${dim('Developer:')} ${chalk.bold.hex(PALETTE.blue)('IMZ')}   ` +
-      `${dim('Language:')} ${chalk.bold.white('English')}`
-  );
+  console.log(`  ${dim('Developer:')} ${chalk.bold.hex(PALETTE.blue)('IMZ')}`);
 
   const labelWidth = 11;
   const row = (label: string, value: string, paint: (s: string) => string) => {
@@ -394,10 +393,12 @@ export async function askToolConfirmation(
  */
 export function renderToolCall(toolName: string, args: Record<string, any>): void {
   const width = contentWidth(78);
-  const badge = chalk.bgHex('#0047AB').white.bold(`  TOOL · ${toolName} `);
+  const safeToolName = stripTerminalEscapes(toolName);
+  const badge = chalk.bgHex('#0047AB').white.bold(`  TOOL · ${safeToolName} `);
   const detail = (label: string, value: string, paint: (s: string) => string = chalk.cyan) => {
     const max = Math.max(8, width - label.length - 3);
-    console.log(`${chalk.gray(label)}${paint(clip(value, max))}`);
+    const safeValue = stripTerminalEscapes(String(value ?? ''));
+    console.log(`${chalk.gray(label)}${paint(clip(safeValue, max))}`);
   };
 
   console.log(`\n${badge}`);
@@ -435,16 +436,17 @@ export function renderToolCall(toolName: string, args: Record<string, any>): voi
  */
 export function renderToolResult(toolName: string, result: string, isError = false): void {
   const width = contentWidth(78);
-  const body = result.trimEnd();
+  const safeToolName = stripTerminalEscapes(toolName);
+  const body = stripTerminalEscapes(result).trimEnd();
   const lines = body.length > 0 ? body.split(/\r?\n/) : ['(no output)'];
   const maxLines = isError ? 10 : 8;
   const shown = lines.slice(0, maxLines).map((line) => clip(line, width - 2));
 
   if (isError) {
-    console.log(chalk.red.bold(`[${toolName} error]`));
+    console.log(chalk.red.bold(`[${safeToolName} error]`));
     for (const line of shown) console.log(chalk.red(`  ${line}`));
   } else {
-    console.log(`${chalk.green.bold('✔')} ${chalk.green(`[${toolName} completed]`)}`);
+    console.log(`${chalk.green.bold('✔')} ${chalk.green(`[${safeToolName} completed]`)}`);
     for (const line of shown) console.log(chalk.dim(`  ${line}`));
   }
 
@@ -1013,7 +1015,7 @@ export function renderGitStatus(): void {
       }).trim();
     } catch {}
 
-    console.log(clip(`  ${chalk.gray('Current branch:')} ${chalk.cyan.bold(branch || 'detached / unknown')}`, width));
+    console.log(clip(`  ${chalk.gray('Current branch:')} ${chalk.cyan.bold(stripTerminalEscapes(branch) || 'detached / unknown')}`, width));
 
     if (status.length === 0) {
       console.log(`  ${chalk.gray('Working tree:')}   ${chalk.green('clean')}`);
@@ -1023,7 +1025,7 @@ export function renderGitStatus(): void {
       for (const line of statusLines.slice(0, 10)) {
         const match = line.match(/^(.{2})\s+(.*)$/);
         const flag = (match ? match[1] : '?').trim();
-        const file = match ? match[2].trim() : line.trim();
+        const file = stripTerminalEscapes(match ? match[2].trim() : line.trim());
         const coloredFlag =
           flag === 'M'
             ? chalk.yellow('M')
@@ -1041,7 +1043,7 @@ export function renderGitStatus(): void {
       console.log(`\n  ${chalk.gray('Recent commits:')}`);
       for (const commit of log.split('\n')) {
         const [hash, ...rest] = commit.split(' ');
-        console.log(clip(`    ${chalk.yellow(hash)} ${chalk.dim(rest.join(' '))}`, width));
+        console.log(clip(`    ${chalk.yellow(stripTerminalEscapes(hash))} ${chalk.dim(stripTerminalEscapes(rest.join(' ')))}`, width));
       }
     }
   } catch {
@@ -1054,15 +1056,21 @@ export function renderGitStatus(): void {
  * Render visual Unicode directory tree (/tree)
  */
 export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
-  const resolvedRoot = path.resolve(dirPath);
   const width = contentWidth(74);
   const border = horizontalRule(width);
   console.log('\n' + border);
-  console.log(clip(chalk.bgHex(PALETTE.navy).white.bold(` WORKSPACE TREE · ${resolvedRoot} `), width));
+  const confined = resolveWorkspacePath(dirPath);
+  if (!confined.ok) {
+    console.log(chalk.red(`  ${stripTerminalEscapes(confined.error)}`));
+    console.log(border + '\n');
+    return;
+  }
+  const resolvedRoot = confined.path;
+  console.log(clip(chalk.bgHex(PALETTE.navy).white.bold(` WORKSPACE TREE · ${stripTerminalEscapes(resolvedRoot)} `), width));
   console.log(horizontalRule(width));
 
   if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) {
-    console.log(chalk.red(`  Directory not found: ${dirPath}`));
+    console.log(chalk.red(`  Directory not found: ${stripTerminalEscapes(dirPath)}`));
     console.log(border + '\n');
     return;
   }
@@ -1090,11 +1098,12 @@ export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
       const pointer = isLast ? '└── ' : '├── ';
       const nextPrefix = prefix + (isLast ? '    ' : '│   ');
 
+      const safeName = stripTerminalEscapes(entry.name);
       if (entry.isDirectory()) {
-        console.log(clip(prefix + pointer + chalk.cyan.bold(entry.name) + chalk.dim('/'), width));
+        console.log(clip(prefix + pointer + chalk.cyan.bold(safeName) + chalk.dim('/'), width));
         printTree(path.join(currentDir, entry.name), nextPrefix, depth + 1);
       } else {
-        console.log(clip(prefix + pointer + chalk.white(entry.name), width));
+        console.log(clip(prefix + pointer + chalk.white(safeName), width));
       }
     }
   }

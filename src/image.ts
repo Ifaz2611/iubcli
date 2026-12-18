@@ -98,6 +98,45 @@ export function getImageMimeType(filePath: string): string {
  * @param filePath - The relative or absolute path to the image file.
  * @returns An ImagePayload object if successful, or null if the file is invalid, missing, or too large.
  */
+function hasValidImageSignature(filePath: string, buffer: Buffer): boolean {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.png':
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case '.jpg':
+    case '.jpeg':
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case '.gif': {
+      const head = buffer.subarray(0, 6).toString('ascii');
+      return head === 'GIF87a' || head === 'GIF89a';
+    }
+    case '.webp':
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    case '.bmp':
+      return buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d;
+    case '.svg': {
+      const head = buffer.subarray(0, Math.min(buffer.length, 4096)).toString('utf-8').toLowerCase();
+      return head.includes('<svg');
+    }
+    default:
+      return false;
+  }
+}
+
 export function loadImagePayload(filePath: string): ImagePayload | null {
   try {
     // Resolve the absolute path (supports ~, quotes, file:// URIs, and relative paths)
@@ -118,8 +157,11 @@ export function loadImagePayload(filePath: string): ImagePayload | null {
       return null;
     }
 
-    // Read file buffer and convert to base64 string
+    // Read file buffer and convert to base64 string. Validate the file's magic
+    // bytes so a renamed/symlinked non-image file (e.g. config secrets) cannot
+    // be exfiltrated by giving it an image extension.
     const buffer = fs.readFileSync(resolved);
+    if (!hasValidImageSignature(resolved, buffer)) return null;
     const base64 = buffer.toString('base64');
     const mimeType = getImageMimeType(resolved);
 
@@ -338,17 +380,22 @@ export function captureClipboardImage(customOutDir?: string): string | null {
   // MACOS IMPLEMENTATION
   // ==========================================
   else if (process.platform === 'darwin') {
-    // Attempt to use `pngpaste` first (requires external installation, but is highly reliable)
+    // Attempt to use `pngpaste` first (requires external installation, but is highly reliable).
+    // Invoke via argument array (no shell) so unusual directory names cannot inject commands.
     try {
-      cp.execSync(`pngpaste "${outPath}"`, { stdio: 'ignore', timeout: 3000 });
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      const res = cp.spawnSync('pngpaste', [outPath], {
+        stdio: 'ignore',
+        timeout: 3000,
+      });
+      if (res.status === 0 && fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
     } catch {
       // Ignore pngpaste failure, fallback to native AppleScript
     }
 
     // Fallback: Native AppleScript to extract PNG data from clipboard
+    const escapedOutPath = outPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const osascript = `
-      set outPath to POSIX file "${outPath}"
+      set outPath to POSIX file "${escapedOutPath}"
       try
         set pngData to the clipboard as «class PNGf»
         set f to open for access outPath with write permission
@@ -360,7 +407,7 @@ export function captureClipboardImage(customOutDir?: string): string | null {
       end try
     `;
     try {
-      const res = cp.execSync(`osascript -e '${osascript.replace(/'/g, "'\\''")}'`, {
+      const res = cp.execFileSync('osascript', ['-e', osascript], {
         encoding: 'utf8',
         timeout: 4000, // 4 second timeout
       });
@@ -377,26 +424,31 @@ export function captureClipboardImage(customOutDir?: string): string | null {
   // LINUX IMPLEMENTATION
   // ==========================================
   else {
-    // Attempt to use `xclip` (common in X11 environments)
+    // Attempt to use `xclip` (common in X11 environments).
+    // Capture stdout in-process instead of shell redirection to avoid shell injection.
     try {
-      cp.execSync(`xclip -selection clipboard -t image/png -o > "${outPath}"`, {
-        shell: '/bin/bash',
-        stdio: 'ignore',
+      const res = cp.spawnSync('xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o'], {
         timeout: 3000,
+        maxBuffer: 20 * 1024 * 1024,
       });
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      if (res.status === 0 && res.stdout && res.stdout.length > 0) {
+        fs.writeFileSync(outPath, res.stdout);
+        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      }
     } catch {
       // Ignore xclip failure, fallback to wl-paste
     }
 
     // Fallback: Attempt to use `wl-paste` (common in Wayland environments)
     try {
-      cp.execSync(`wl-paste -t image/png > "${outPath}"`, {
-        shell: '/bin/bash',
-        stdio: 'ignore',
+      const res = cp.spawnSync('wl-paste', ['-t', 'image/png'], {
         timeout: 3000,
+        maxBuffer: 20 * 1024 * 1024,
       });
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      if (res.status === 0 && res.stdout && res.stdout.length > 0) {
+        fs.writeFileSync(outPath, res.stdout);
+        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      }
     } catch {
       // Return null if both Linux clipboard tools fail or are not installed
       return null;

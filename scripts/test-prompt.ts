@@ -1,5 +1,13 @@
-import { readOpenCodePrompt, interactiveSelect } from '../src/prompt.js';
+import {
+  readOpenCodePrompt,
+  interactiveSelect,
+  expandOpenCodeMentions,
+  stripTerminalEscapes,
+} from '../src/prompt.js';
 import { askToolConfirmation } from '../src/ui.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 /**
  * Regression tests for the interactive prompt input handling.
@@ -64,6 +72,14 @@ const cases: PromptCase[] = [
     name: 'Termux Tab key inserts spacing inside a non-empty prompt',
     keys: ['hi', '\t', 'there', '\n'],
     expected: 'hi  there',
+  },
+  {
+    name: 'Bracketed paste strips terminal escape/control sequences',
+    keys: [
+      '\x1b[200~safe\x1b]52;c;ZXZpbA==\x07 text\x00\x1b[31m!\x1b[201~',
+      '\n',
+    ],
+    expected: 'safe text!',
   },
 ];
 
@@ -256,6 +272,45 @@ async function main(): Promise<void> {
       rawTransitions.length === 2 && rawTransitions[0] === false && rawTransitions[1] === true && stdin.isRaw === true,
       { rawTransitions, isRaw: stdin.isRaw }
     );
+
+    // Untrusted text sanitization for terminal escapes (OSC/CSI/C0/C1 controls).
+    const stripped = stripTerminalEscapes(
+      'a\x1b]52;c;ZWV2aWw=\x07b\x1b[31mc\x1b[0md\u009be\x00\t\nf'
+    );
+    check(
+      'stripTerminalEscapes removes OSC/CSI/C0/C1 controls but keeps newline/tab',
+      stripped === 'abcde\t\nf',
+      { actual: stripped }
+    );
+
+    // @-mention non-image reads must be confined to the workspace, and URL
+    // auto-ingestion must not bypass SSRF protections.
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iubcli-mention-'));
+    const outsideFile = path.join(outsideDir, 'secret.txt');
+    fs.writeFileSync(outsideFile, 'TOP_SECRET_OUTSIDE_WORKSPACE', 'utf8');
+    try {
+      const mentionResult = await expandOpenCodeMentions(`read @${outsideFile} and @${outsideDir}`);
+      check(
+        '@-mention file/directory reads outside workspace are ignored',
+        mentionResult.attachedFiles.length === 0 &&
+          !mentionResult.expandedPrompt.includes('TOP_SECRET_OUTSIDE_WORKSPACE') &&
+          !mentionResult.expandedPrompt.includes('Attached Directory Listing'),
+        {
+          attachedFiles: mentionResult.attachedFiles,
+          expandedLength: mentionResult.expandedPrompt.length,
+        }
+      );
+
+      const ssrfResult = await expandOpenCodeMentions('fetch http://127.0.0.1:1/secret');
+      check(
+        'URL auto-ingestion blocks loopback/private SSRF targets',
+        ssrfResult.attachedFiles.length === 0 &&
+          !ssrfResult.expandedPrompt.includes('Attached Web Resource'),
+        { attachedFiles: ssrfResult.attachedFiles }
+      );
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   } finally {
     console.log = saved.consoleLog;
     Object.defineProperty(stdin, 'isTTY', { value: saved.stdinTTY, configurable: true });

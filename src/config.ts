@@ -48,7 +48,20 @@ export interface IUBCLIConfig {
 
 const configStore = new Conf<{ config: IUBCLIConfig }>({
   projectName: 'iubcli',
+  configFileMode: 0o600,
 });
+
+function restrictConfigPermissions(): void {
+  try {
+    if (process.platform !== 'win32' && fs.existsSync(configStore.path)) {
+      fs.chmodSync(configStore.path, 0o600);
+    }
+  } catch {}
+}
+
+// Tighten permissions on pre-existing config files created before
+// configFileMode was applied.
+restrictConfigPermissions();
 
 export const POLLINATIONS_BASE_URL = 'https://text.pollinations.ai/openai';
 export const POLLINATIONS_DEFAULT_MODEL = 'openai';
@@ -299,6 +312,7 @@ export function getEnvProviderKey(provider: ProviderType): string | undefined {
  * Retrieve saved configuration (hydrating any available environment or .env API keys).
  */
 export function getConfig(): IUBCLIConfig | undefined {
+  restrictConfigPermissions();
   let cfg = configStore.get('config');
   const dotEnv = readWorkspaceDotEnv();
 
@@ -435,11 +449,7 @@ export function saveConfig(config: IUBCLIConfig): void {
   }
   configStore.set('config', config);
   // Restrict access to the config file since it contains plaintext API keys.
-  try {
-    if (process.platform !== 'win32' && fs.existsSync(configStore.path)) {
-      fs.chmodSync(configStore.path, 0o600);
-    }
-  } catch {}
+  restrictConfigPermissions();
 }
 
 /**

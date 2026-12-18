@@ -255,12 +255,37 @@ async function testAll() {
   }
 
   // 20. SSRF protection: loopback/private/link-local hosts must be blocked
-  if (isPrivateAddress('127.0.0.1') !== true || isPrivateAddress('169.254.169.254') !== true ||
-      isPrivateAddress('10.0.0.1') !== true || isPrivateAddress('::1') !== true ||
-      isPrivateAddress('::ffff:127.0.0.1') !== true || isPrivateAddress('8.8.8.8') !== false) {
-    throw new Error('isPrivateAddress classification is incorrect');
+  const mustBlock = [
+    '127.0.0.1',
+    '169.254.169.254',
+    '10.0.0.1',
+    '::1',
+    '::ffff:127.0.0.1',
+    '::7f00:1', // IPv4-compatible loopback (URL parsing of http://[::127.0.0.1]/)
+    '64:ff9b::7f00:1', // NAT64-embedded loopback
+    '2002:7f00:1::', // 6to4-embedded loopback
+    '2001::1', // Teredo
+    '2001:db8::1', // documentation range
+  ];
+  const mustAllow = ['8.8.8.8', '::ffff:8.8.8.8', '2606:4700:4700::1111', '2001:4860:4860::8888'];
+  for (const addr of mustBlock) {
+    if (isPrivateAddress(addr) !== true) {
+      throw new Error(`isPrivateAddress should block ${addr}`);
+    }
   }
-  for (const blocked of ['http://127.0.0.1:1/', 'http://localhost/', 'http://169.254.169.254/latest/meta-data/', 'http://[::1]/']) {
+  for (const addr of mustAllow) {
+    if (isPrivateAddress(addr) !== false) {
+      throw new Error(`isPrivateAddress should allow public ${addr}`);
+    }
+  }
+  for (const blocked of [
+    'http://127.0.0.1:1/',
+    'http://localhost/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://[::1]/',
+    'http://[::127.0.0.1]/',
+    'http://[64:ff9b::7f00:1]/',
+  ]) {
     const res = await fetchUrl(blocked);
     if (!res.startsWith('Error: Blocked URL')) {
       throw new Error(`fetchUrl did not block ${blocked}: ${res}`);

@@ -3,7 +3,7 @@ import path from 'node:path';
 import chalk from 'chalk';
 import Conf from 'conf';
 import stringWidth from 'string-width';
-import { getActiveMeshNode } from './tools.js';
+import { fetchUrl, getActiveMeshNode, resolveWorkspacePath } from './tools.js';
 import { isImageFile, loadImagePayload, resolveImagePath, type ImagePayload } from './image.js';
 
 export interface OpenCodePromptOptions {
@@ -479,6 +479,20 @@ export interface InteractiveSelectConfig<T extends string = string> {
   options: InteractiveSelectOption<T>[];
   initialValue?: T;
   maxItems?: number;
+}
+
+/**
+ * Removes ANSI/OSC/terminal escape sequences and non-printable control
+ * characters from untrusted text (pasted input, file contents, tool output).
+ * Newlines, carriage returns, and tabs are preserved.
+ */
+export function stripTerminalEscapes(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '')
+    .replace(/\x1b[P^_X][\s\S]*?(?:\x1b\\|\x07)/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[@-_]/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 
 /**
@@ -1153,7 +1167,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     };
 
     const insertText = (chunk: string) => {
-      const cleaned = chunk.replace(/[\r\n]+/g, '');
+      const cleaned = stripTerminalEscapes(chunk).replace(/[\r\n]+/g, '');
       if (!cleaned) return;
       errorMsg = '';
       value = value.slice(0, cursorPos) + cleaned + value.slice(cursorPos);
@@ -1288,7 +1302,7 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
 
       if (str.startsWith('\x1b[')) return;
 
-      const printable = str.replace(/[\x00-\x1f\x7f]/g, '');
+      const printable = str.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
       if (printable.length > 0) {
         insertText(printable);
         drawClean();
@@ -1380,7 +1394,15 @@ export function deactivateFixedDock(): void {
 // ─────────────────────────────────────────────────────────────────────────────
 // Persistent Command & Prompt History (Up / Down Arrow Navigation)
 // ─────────────────────────────────────────────────────────────────────────────
-const historyStore = new Conf<{ history: string[] }>({ projectName: 'iubcli_history' });
+const historyStore = new Conf<{ history: string[] }>({
+  projectName: 'iubcli_history',
+  configFileMode: 0o600,
+});
+try {
+  if (process.platform !== 'win32' && fs.existsSync(historyStore.path)) {
+    fs.chmodSync(historyStore.path, 0o600);
+  }
+} catch {}
 const defaultCommands = ['/help', '/limits', '/doctor', '/mode', '/model', '/renewal', '/about', '/stats'];
 let savedHistory: string[] = [];
 try {
@@ -1526,7 +1548,7 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
     };
 
     const handlePastedText = (pasted: string) => {
-      const normalized = pasted.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const normalized = stripTerminalEscapes(pasted).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       const pastedLines = normalized.split('\n');
       const cur = bufferLines[cursorLine];
       if (pastedLines.length === 1) {
@@ -1789,8 +1811,9 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
 
       if (str.startsWith('\x1b[')) return;
 
-      // Printable single char
-      if (str.length === 1 && str.charCodeAt(0) >= 32) {
+      // Printable single char (exclude DEL and C1 terminal controls)
+      const singleCode = str.charCodeAt(0);
+      if (str.length === 1 && singleCode >= 32 && (singleCode < 127 || singleCode > 159)) {
         const cur = bufferLines[cursorLine];
         bufferLines[cursorLine] = cur.slice(0, cursorCol) + str + cur.slice(cursorCol);
         cursorCol++;
@@ -1798,11 +1821,12 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
         return;
       }
 
-      // Multi-char text
-      if (str.length > 0 && !str.includes('\x1b')) {
+      // Multi-char text (strip any embedded terminal control characters)
+      const safeMulti = stripTerminalEscapes(str);
+      if (safeMulti.length > 0 && !safeMulti.includes('\x1b')) {
         const cur = bufferLines[cursorLine];
-        bufferLines[cursorLine] = cur.slice(0, cursorCol) + str + cur.slice(cursorCol);
-        cursorCol += str.length;
+        bufferLines[cursorLine] = cur.slice(0, cursorCol) + safeMulti + cur.slice(cursorCol);
+        cursorCol += safeMulti.length;
         updateActiveLine();
         return;
       }
@@ -1991,7 +2015,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
     };
 
     const handlePastedText = (pasted: string) => {
-      const normalized = pasted.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const normalized = stripTerminalEscapes(pasted).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       const pastedLines = normalized.split('\n');
       if (pastedLines.length === 1) {
         const cur = bufferLines[cursorLine];
@@ -2356,9 +2380,11 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           continue;
         }
 
-        // Skip any other non-printable control characters
+        // Skip any other non-printable control characters (DEL / C1 too)
+        const isControlChar = (code: number) =>
+          code < 32 || code === 127 || (code >= 128 && code <= 159);
         const code = rest.charCodeAt(0);
-        if (code < 32 || code === 127) {
+        if (isControlChar(code)) {
           idx += 1;
           continue;
         }
@@ -2366,8 +2392,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
         // Batch contiguous printable characters in this chunk
         let printableEnd = idx + 1;
         while (printableEnd < str.length) {
-          const c = str.charCodeAt(printableEnd);
-          if (c < 32 || c === 127) break;
+          if (isControlChar(str.charCodeAt(printableEnd))) break;
           printableEnd++;
         }
         const chunk = str.slice(idx, printableEnd);
@@ -2423,26 +2448,15 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
       else signal.addEventListener('abort', onAbort, { once: true });
     }
     try {
-      const res = await fetch(targetUrl, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) iubcli/2.0',
-          Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9',
-        },
-      });
-      if (res.ok) {
-        const contentType = res.headers.get('content-type') || '';
-        const rawBody = await res.text();
-        let clean = rawBody;
-        if (!contentType.includes('application/json')) {
-          clean = rawBody
-            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-            .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-        }
-        const snippet = clean.slice(0, 15000);
+      // Use the shared SSRF-hardened fetcher: validates DNS/redirect targets,
+      // blocks loopback/private ranges, and caps response size.
+      const fetched = await fetchUrl(targetUrl, controller.signal);
+      if (
+        !fetched.startsWith('Error:') &&
+        !fetched.startsWith('Failed to fetch URL') &&
+        !controller.signal.aborted
+      ) {
+        const snippet = fetched.slice(0, 20000);
         contexts.push(
           `\n--- [Attached Web Resource: ${targetUrl} (${snippet.length} chars)] ---\n` +
             snippet + '\n'
@@ -2468,36 +2482,46 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
     if (signal?.aborted) break;
     const rawPath = match[1];
     if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) continue;
-    const resolvedPath = resolveImagePath(rawPath);
-    if (seenPaths.has(resolvedPath)) continue;
+    const imageResolvedPath = resolveImagePath(rawPath);
+    // Images may come from clipboard/screenshot locations outside the workspace.
+    if (seenPaths.has(imageResolvedPath)) continue;
     try {
+      if (!fs.existsSync(imageResolvedPath)) continue;
+      const imageStat = fs.statSync(imageResolvedPath);
+      if (imageStat.isFile() && isImageFile(imageResolvedPath)) {
+        seenPaths.add(imageResolvedPath);
+        const imgPayload = loadImagePayload(imageResolvedPath);
+        if (imgPayload) {
+          attachedImages.push(imgPayload);
+          attachedFiles.push(`@${rawPath}`);
+          contexts.push(
+            `\n--- [Attached Image: @${rawPath} (${(imgPayload.size / 1024).toFixed(1)} KB, ${imgPayload.mimeType})] ---`
+          );
+        }
+        continue;
+      }
+
+      // Non-image files and directories are restricted to the workspace.
+      const confined = resolveWorkspacePath(imageResolvedPath);
+      if (!confined.ok) continue;
+      const resolvedPath = confined.path;
+      if (seenPaths.has(resolvedPath)) continue;
       if (!fs.existsSync(resolvedPath)) continue;
       seenPaths.add(resolvedPath);
       const stat = fs.statSync(resolvedPath);
       if (stat.isFile()) {
-        if (isImageFile(resolvedPath)) {
-          const imgPayload = loadImagePayload(resolvedPath);
-          if (imgPayload) {
-            attachedImages.push(imgPayload);
-            attachedFiles.push(`@${rawPath}`);
-            contexts.push(
-              `\n--- [Attached Image: @${rawPath} (${(imgPayload.size / 1024).toFixed(1)} KB, ${imgPayload.mimeType})] ---`
-            );
-          }
-        } else {
-          try {
-            let content = fs.readFileSync(resolvedPath, 'utf-8');
-            const lineCount = content.split('\n').length;
-            if (content.length > 60000)
-              content = content.slice(0, 60000) + '\n\n... [Content truncated] ...';
-            const ext = path.extname(resolvedPath).replace('.', '') || 'text';
-            contexts.push(
-              `\n--- [Attached Workspace File: @${rawPath} (${lineCount} lines, ${stat.size} bytes)] ---\n` +
-                '```' + ext + '\n' + content + '\n```'
-            );
-            attachedFiles.push(`@${rawPath}`);
-          } catch {}
-        }
+        try {
+          let content = fs.readFileSync(resolvedPath, 'utf-8');
+          const lineCount = content.split('\n').length;
+          if (content.length > 60000)
+            content = content.slice(0, 60000) + '\n\n... [Content truncated] ...';
+          const ext = path.extname(resolvedPath).replace('.', '') || 'text';
+          contexts.push(
+            `\n--- [Attached Workspace File: @${rawPath} (${lineCount} lines, ${stat.size} bytes)] ---\n` +
+              '```' + ext + '\n' + content + '\n```'
+          );
+          attachedFiles.push(`@${rawPath}`);
+        } catch {}
       } else if (stat.isDirectory()) {
         try {
           const files = fs.readdirSync(resolvedPath).slice(0, 40);

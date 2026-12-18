@@ -110,6 +110,47 @@ async function testMeshSecurity(): Promise<void> {
     await wait(300);
     assert.equal(host.listPeers().find((p) => p.nodeId === client!.nodeId)?.role, 'backend');
 
+    // 4b. Mutable peer metadata is stripped of terminal/control characters.
+    send(attacker, {
+      type: 'PEER_UPDATE',
+      peer: {
+        ...peerInfo(attackerId, 'attacker'),
+        model: 'evil\x1b[31mmodel',
+        provider: 'bad\x07provider',
+      },
+    });
+    await wait(250);
+    const afterControlInject = host.listPeers().find((p) => p.nodeId === attackerId);
+    assert.ok(afterControlInject);
+    assert.equal(/[\x00-\x1f\x7f]/.test(afterControlInject.model || ''), false, 'model must not contain control chars');
+    assert.equal(/[\x00-\x1f\x7f]/.test(afterControlInject.provider || ''), false, 'provider must not contain control chars');
+
+    // 4c. A spoofed RPC_RESPONSE claiming another peer must not resolve pending requests.
+    const spoofTimer = setTimeout(() => {}, 5000);
+    (host as any).pendingRequests.set('spoof-check', {
+      resolve: () => {},
+      reject: () => {},
+      timeoutTimer: spoofTimer,
+      expectedPeerId: client.nodeId,
+    });
+    send(attacker, {
+      type: 'RPC_RESPONSE',
+      id: 'spoof-check',
+      from: client.nodeId,
+      fromRole: 'backend',
+      to: host.nodeId,
+      success: true,
+      result: 'spoofed',
+    });
+    await wait(250);
+    assert.equal(
+      (host as any).pendingRequests.has('spoof-check'),
+      true,
+      'spoofed RPC_RESPONSE must be ignored'
+    );
+    clearTimeout(spoofTimer);
+    (host as any).pendingRequests.delete('spoof-check');
+
     // 5. Disconnect removes only the correct peer entry.
     attacker.close();
     await wait(300);

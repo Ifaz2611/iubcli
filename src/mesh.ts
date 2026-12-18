@@ -75,12 +75,12 @@ function mergePeerUpdate(current: MeshPeerInfo, incoming: unknown): MeshPeerInfo
   const mode =
     update.mode === 'build' || update.mode === 'plan' ? update.mode : current.mode;
   const model =
-    typeof update.model === 'string' && update.model.trim().length > 0
-      ? update.model
+    typeof update.model === 'string' && cleanPeerText(update.model, 128).length > 0
+      ? cleanPeerText(update.model, 128)
       : current.model;
   const provider =
-    typeof update.provider === 'string' && update.provider.trim().length > 0
-      ? update.provider
+    typeof update.provider === 'string' && cleanPeerText(update.provider, 64).length > 0
+      ? cleanPeerText(update.provider, 64)
       : current.provider;
 
   return {
@@ -108,33 +108,37 @@ function tokensMatch(expected: string, provided: unknown): boolean {
  * Prevents malformed/spoofed identity fields (e.g. client claiming isHost or
  * injecting non-string role/workspace values) from entering peer state.
  */
+function cleanPeerText(value: string, maxLength: number): string {
+  return value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, maxLength);
+}
+
 function sanitizeAuthPeer(raw: unknown, previous?: MeshPeerInfo): MeshPeerInfo | null {
   if (!raw || typeof raw !== 'object') return null;
   const peer = raw as Partial<MeshPeerInfo>;
-  if (typeof peer.nodeId !== 'string' || !peer.nodeId.trim()) return null;
+  if (typeof peer.nodeId !== 'string' || !cleanPeerText(peer.nodeId, 128)) return null;
 
-  const nodeId = peer.nodeId.trim().slice(0, 128);
+  const nodeId = cleanPeerText(peer.nodeId, 128);
   if (previous && nodeId !== previous.nodeId) return null;
 
   const role =
-    typeof peer.role === 'string' && peer.role.trim().length > 0
-      ? peer.role.trim().slice(0, 64)
+    typeof peer.role === 'string' && cleanPeerText(peer.role, 64).length > 0
+      ? cleanPeerText(peer.role, 64)
       : previous?.role || 'peer';
   const mode =
     peer.mode === 'build' || peer.mode === 'plan'
       ? peer.mode
       : previous?.mode || 'build';
   const model =
-    typeof peer.model === 'string' && peer.model.trim().length > 0
-      ? peer.model.trim().slice(0, 128)
+    typeof peer.model === 'string' && cleanPeerText(peer.model, 128).length > 0
+      ? cleanPeerText(peer.model, 128)
       : previous?.model || 'unknown';
   const provider =
-    typeof peer.provider === 'string' && peer.provider.trim().length > 0
-      ? peer.provider.trim().slice(0, 64)
+    typeof peer.provider === 'string' && cleanPeerText(peer.provider, 64).length > 0
+      ? cleanPeerText(peer.provider, 64)
       : previous?.provider || 'unknown';
   const workspace =
-    typeof peer.workspace === 'string' && peer.workspace.trim().length > 0
-      ? peer.workspace.trim().slice(0, 512)
+    typeof peer.workspace === 'string' && cleanPeerText(peer.workspace, 512).length > 0
+      ? cleanPeerText(peer.workspace, 512)
       : previous?.workspace || '';
   const connectedAt =
     typeof peer.connectedAt === 'number' && Number.isFinite(peer.connectedAt)
@@ -191,8 +195,14 @@ export function getOrCreateMeshToken(customToken?: string): string {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(dir, 0o700); } catch {}
+    }
 
     if (fs.existsSync(tokenFile)) {
+      if (process.platform !== 'win32') {
+        try { fs.chmodSync(tokenFile, 0o600); } catch {}
+      }
       const existing = fs.readFileSync(tokenFile, 'utf8').trim();
       if (existing.length >= 16) {
         return existing;
@@ -201,6 +211,9 @@ export function getOrCreateMeshToken(customToken?: string): string {
 
     const newToken = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(tokenFile, newToken, { encoding: 'utf8', mode: 0o600 });
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(tokenFile, 0o600); } catch {}
+    }
     return newToken;
   } catch {
     // Never fall back to a hardcoded/predictable token: generate an ephemeral
@@ -261,6 +274,7 @@ export class MeshNode extends EventEmitter {
       resolve: (value: MeshRPCResponse) => void;
       reject: (reason: any) => void;
       timeoutTimer: NodeJS.Timeout;
+      expectedPeerId?: string;
     }
   >();
   private reconnectTimer: NodeJS.Timeout | null = null;
@@ -447,7 +461,7 @@ export class MeshNode extends EventEmitter {
           }
 
           if (msg.type === 'RPC_RESPONSE') {
-            this.handleIncomingRPCResponse(msg);
+            this.handleIncomingRPCResponse(msg, authedPeer);
             return;
           }
 
@@ -745,7 +759,16 @@ export class MeshNode extends EventEmitter {
   /**
    * Handle incoming RPC response and resolve pending request promise.
    */
-  private handleIncomingRPCResponse(res: MeshRPCResponse): void {
+  private handleIncomingRPCResponse(res: MeshRPCResponse, sender?: MeshPeerInfo): void {
+    // Bind the response identity to the authenticated socket when it arrives
+    // directly from a client, so peers cannot spoof another peer's response.
+    if (sender) {
+      if (typeof res.from === 'string' && res.from !== sender.nodeId) {
+        return;
+      }
+      res = { ...res, from: sender.nodeId, fromRole: sender.role };
+    }
+
     // If I am Host and response is for someone else, forward it
     if (this.isHost && res.to !== this.nodeId) {
       for (const [client, peer] of this.connectedClients) {
@@ -760,6 +783,13 @@ export class MeshNode extends EventEmitter {
 
     const pending = this.pendingRequests.get(res.id);
     if (pending) {
+      if (pending.expectedPeerId) {
+        if (sender && sender.nodeId !== pending.expectedPeerId) return;
+        // On a client the broker is the transport, so only enforce the
+        // responder identity for successful results (broker-generated errors
+        // may legitimately come from the host node).
+        if (!sender && res.success && res.from !== pending.expectedPeerId) return;
+      }
       clearTimeout(pending.timeoutTimer);
       this.pendingRequests.delete(res.id);
       pending.resolve(res);
@@ -881,6 +911,7 @@ export class MeshNode extends EventEmitter {
           resolve(`Error invoking remote tool: ${err.message || String(err)}`);
         },
         timeoutTimer,
+        expectedPeerId: peer.nodeId,
       });
 
       const raw = JSON.stringify(req);
@@ -953,6 +984,7 @@ export class MeshNode extends EventEmitter {
           resolve(`Error sending message: ${err.message}`);
         },
         timeoutTimer,
+        expectedPeerId: peer.nodeId,
       });
 
       const raw = JSON.stringify(req);

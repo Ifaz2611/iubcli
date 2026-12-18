@@ -110,7 +110,7 @@ type WorkspacePathResult =
  * to escape it. For paths that do not exist yet, the nearest existing ancestor
  * is resolved and the remaining segments are appended before the boundary check.
  */
-function resolveWorkspacePath(input: string): WorkspacePathResult {
+export function resolveWorkspacePath(input: string): WorkspacePathResult {
   const rootDir = path.resolve(process.cwd());
 
   if (typeof input !== 'string' || !input.trim() || input.includes('\0')) {
@@ -1110,8 +1110,60 @@ function isPrivateIPv4(address: string): boolean {
 }
 
 /**
+ * Parses an IPv6 address (optionally with an embedded dotted IPv4 tail) into
+ * its 16 bytes. Returns null if the input is not a valid IPv6 address.
+ */
+function parseIPv6Bytes(address: string): number[] | null {
+  let text = address.trim().toLowerCase();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  const zoneIdx = text.indexOf('%');
+  if (zoneIdx !== -1) text = text.slice(0, zoneIdx);
+
+  const lastColon = text.lastIndexOf(':');
+  if (lastColon === -1) return null;
+  const tail = text.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    if (net.isIP(tail) !== 4) return null;
+    const parts = tail.split('.').map((p) => Number(p));
+    if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+      return null;
+    }
+    const hi = ((parts[0] << 8) | parts[1]).toString(16);
+    const lo = ((parts[2] << 8) | parts[3]).toString(16);
+    text = text.slice(0, lastColon + 1) + hi + ':' + lo;
+  }
+
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const parseGroups = (chunk: string): number[] | null => {
+    if (!chunk) return [];
+    const groups = chunk.split(':').map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
+    return groups.some((g) => !Number.isInteger(g) || g < 0 || g > 0xffff) ? null : groups;
+  };
+  const left = parseGroups(halves[0]);
+  const right = halves.length === 2 ? parseGroups(halves[1]) : [];
+  if (!left || !right) return null;
+
+  let groups: number[];
+  if (halves.length === 2) {
+    const zeros = 8 - left.length - right.length;
+    if (zeros < 1) return null;
+    groups = [...left, ...new Array<number>(zeros).fill(0), ...right];
+  } else {
+    if (left.length !== 8) return null;
+    groups = left;
+  }
+
+  const bytes: number[] = [];
+  for (const group of groups) {
+    bytes.push((group >> 8) & 0xff, group & 0xff);
+  }
+  return bytes;
+}
+
+/**
  * Returns true for loopback, private, link-local, multicast, reserved, and
- * IPv4-mapped private IPv6 addresses. Used to block SSRF via fetch_url.
+ * IPv4-embedding IPv6 addresses. Used to block SSRF via fetch_url.
  */
 export function isPrivateAddress(address: string): boolean {
   let addr = address.trim().toLowerCase();
@@ -1123,26 +1175,32 @@ export function isPrivateAddress(address: string): boolean {
   if (family === 4) return isPrivateIPv4(addr);
   if (family !== 6) return true;
 
-  if (addr === '::' || addr === '::1') return true;
+  const bytes = parseIPv6Bytes(addr);
+  if (!bytes) return true;
 
-  // IPv4-mapped / IPv4-compatible IPv6 forms (e.g. ::ffff:127.0.0.1)
-  const mapped = addr.match(/^::ffff:(.+)$/) || addr.match(/^0:0:0:0:0:ffff:(.+)$/);
-  if (mapped) {
-    const v4 = mapped[1];
-    if (net.isIP(v4) === 4) return isPrivateIPv4(v4);
-    const hexPair = v4.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (hexPair) {
-      const hi = parseInt(hexPair[1], 16);
-      const lo = parseInt(hexPair[2], 16);
-      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      return isPrivateIPv4(dotted);
-    }
+  // IPv4-mapped IPv6 (::ffff:0:0/96): classify by the embedded IPv4 address.
+  const isMapped =
+    bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff;
+  if (isMapped) {
+    const v4 = `${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}`;
+    return isPrivateIPv4(v4);
   }
 
-  const firstGroup = parseInt(addr.split(':')[0] || '0', 16);
-  if ((firstGroup & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
-  if ((firstGroup & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((firstGroup & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  // Only global unicast (2000::/3) is allowed beyond this point. This blocks
+  // loopback (::1), unspecified (::), deprecated IPv4-compatible (::/96, e.g.
+  // ::7f00:1), NAT64 (64:ff9b::/96), unique-local (fc00::/7), link-local
+  // (fe80::/10), multicast (ff00::/8), and all other special-purpose ranges.
+  if ((bytes[0] & 0xe0) !== 0x20) return true;
+
+  // Special-purpose ranges inside 2000::/3 that can encode or route to
+  // non-public destinations: IETF protocol assignments (2001:0000::/23,
+  // including Teredo/benchmarking/ORCHID), 6to4 (2002::/16), documentation
+  // (2001:db8::/32 and 3fff::/20), and other reserved blocks.
+  if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x00 && bytes[3] <= 0x01) return true;
+  if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true;
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) return true;
+  if (bytes[0] === 0x3f && (bytes[1] & 0xf0) === 0xf0) return true;
+
   return false;
 }
 
@@ -1269,11 +1327,16 @@ async function readResponseTextCapped(res: Response, maxBytes: number): Promise<
 /**
  * 7. fetch_url: Fetch documentation or webpage text from HTTP/HTTPS URL
  */
-export async function fetchUrl(targetUrl: string): Promise<string> {
+export async function fetchUrl(targetUrl: string, signal?: AbortSignal): Promise<string> {
   if (typeof targetUrl !== 'string' || !/^https?:\/\//i.test(targetUrl.trim())) {
     return `Error: Invalid URL "${targetUrl}". URL must start with http:// or https://.`;
   }
   const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     let currentUrl = targetUrl.trim();
@@ -1345,6 +1408,7 @@ export async function fetchUrl(targetUrl: string): Promise<string> {
     return `Failed to fetch URL "${targetUrl}": ${err.message}`;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 

@@ -715,7 +715,7 @@ program
         continue;
       }
 
-      if (lowerCmd.includes('you are in build mode') && agent.getMode() !== 'build') {
+      if (lowerCmd === 'you are in build mode' && agent.getMode() !== 'build') {
         agent.setMode('build');
         meshNode?.updateState({ mode: 'build' });
         updateDockedModel(
