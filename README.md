@@ -100,6 +100,13 @@ The agent has 12 built-in tools:
 - `peer_call_tool`
 - `peer_send_message`
 
+Safety limits built into the tools:
+
+- File tools are confined to the workspace; traversal, absolute outside paths, and symlinks (including dangling symlinks) that escape it are rejected.
+- `run_command` runs with confirmation (unless `-y`), and chained `cd` steps stay inside the workspace.
+- `fetch_url` blocks loopback, private, link-local/cloud-metadata, and reserved addresses, validates every redirect, and caps response size at 2 MB.
+- `grep_search` rejects overly complex/catastrophic-backtracking regex patterns and caps match counts.
+
 It also includes project detection for framework, package manager, TypeScript/Tailwind usage, scripts, and workspace structure.
 
 ### Terminal UX
@@ -112,6 +119,8 @@ It also includes project detection for framework, package manager, TypeScript/Ta
 ### Cross-Instance Mesh
 
 Multiple IUB CLI instances can discover each other on localhost and exchange structured messages or remote tool calls. This is useful for separate frontend/backend workspaces.
+
+Mesh connections are authenticated with a shared token (`~/.iubcli/mesh.token`, `IUBCLI_MESH_TOKEN`, or `--mesh-token`) using constant-time comparison. Peer identities are bound to the authenticated connection, payloads are size-limited, and if the token file cannot be persisted an ephemeral random token is generated rather than using a fixed default. See [SECURITY.md](SECURITY.md) for details.
 
 ---
 

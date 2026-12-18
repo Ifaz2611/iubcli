@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
+import dns from 'node:dns/promises';
 import { spawn } from 'node:child_process';
 import { Type } from '@google/genai';
 import { askToolConfirmation, renderToolCall, renderToolResult } from './ui.js';
@@ -123,24 +125,34 @@ function resolveWorkspacePath(input: string): WorkspacePathResult {
   }
 
   // Resolve symlinks so a link inside the workspace cannot reach outside it.
+  // Use lstat (not existsSync) so dangling symlinks are treated as existing
+  // entries and their link targets are resolved and checked too.
   let probe = absolute;
   const tail: string[] = [];
-  while (!fs.existsSync(probe)) {
-    const parent = path.dirname(probe);
-    if (parent === probe) break;
-    tail.unshift(path.basename(probe));
-    probe = parent;
+  while (true) {
+    try {
+      fs.lstatSync(probe);
+      break;
+    } catch {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      tail.unshift(path.basename(probe));
+      probe = parent;
+    }
   }
 
   const realRoot = realPathOrSelf(rootDir);
-  const realProbe = realPathOrSelf(probe);
+  const realProbe = resolveRealPathLenient(probe);
   const realTarget = tail.length > 0 ? path.join(realProbe, ...tail) : realProbe;
 
   if (!isPathWithin(realRoot, realTarget)) {
     return { ok: false, error: outsideError };
   }
 
-  return { ok: true, path: absolute, root: rootDir };
+  // Return the resolved path so subsequent file operations act on the path
+  // that was actually validated rather than re-traversing attacker-controlled
+  // symlink components (prevents symlink swap / TOCTOU escapes).
+  return { ok: true, path: realTarget, root: realRoot };
 }
 
 function isPathWithin(rootDir: string, targetPath: string): boolean {
@@ -157,6 +169,32 @@ function realPathOrSelf(targetPath: string): string {
     try {
       return fs.realpathSync(targetPath);
     } catch {
+      return targetPath;
+    }
+  }
+}
+
+/**
+ * Like realPathOrSelf, but also resolves dangling symlinks by following their
+ * link targets manually. This prevents a dangling symlink inside the workspace
+ * from being written through to an arbitrary path outside it.
+ */
+function resolveRealPathLenient(targetPath: string, depth = 0): string {
+  try {
+    return fs.realpathSync.native(targetPath);
+  } catch {
+    try {
+      return fs.realpathSync(targetPath);
+    } catch {
+      if (depth >= 32) return targetPath;
+      try {
+        const stat = fs.lstatSync(targetPath);
+        if (stat.isSymbolicLink()) {
+          const linkTarget = fs.readlinkSync(targetPath);
+          const resolved = path.resolve(path.dirname(targetPath), linkTarget);
+          return resolveRealPathLenient(resolved, depth + 1);
+        }
+      } catch {}
       return targetPath;
     }
   }
@@ -543,7 +581,12 @@ function parseDirectoryChangeCommand(subCommand: string, currentCwd: string): st
   if (!target || target.startsWith('-')) return null;
   const resolved = path.resolve(currentCwd, target);
   if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-    return resolved;
+    // Keep chained `cd` steps confined to the workspace boundary so compound
+    // commands cannot silently escape the workspace working directory.
+    const workspaceRoot = realPathOrSelf(path.resolve(process.cwd()));
+    const realResolved = realPathOrSelf(resolved);
+    if (!isPathWithin(workspaceRoot, realResolved)) return null;
+    return realResolved;
   }
   return null;
 }
@@ -852,13 +895,87 @@ export function globToRegExp(pattern: string): RegExp {
   return new RegExp(regexStr, 'i');
 }
 
+const MAX_GREP_MATCHES = 200;
+const MAX_FIND_RESULTS = 200;
+const MAX_REGEX_PATTERN_LENGTH = 200;
+
+/**
+ * Conservative check for regex constructs that can trigger catastrophic
+ * backtracking (ReDoS) in the JS regex engine: nested/ambiguous quantifiers
+ * like `(a+)+`, `(a|a)+`, `(.*)*`, and huge bounded repeats.
+ */
+export function isPotentiallyUnsafeRegex(pattern: string): boolean {
+  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) return true;
+
+  // Reject huge repeat bounds such as a{100000}
+  const repeatRe = /\{(\d+)(?:,(\d*))?\}/g;
+  let repeatMatch: RegExpExecArray | null;
+  while ((repeatMatch = repeatRe.exec(pattern)) !== null) {
+    const low = Number(repeatMatch[1]);
+    const high = repeatMatch[2] ? Number(repeatMatch[2]) : low;
+    if (low > 1000 || high > 1000) return true;
+  }
+
+  const stack: Array<{ risky: boolean }> = [{ risky: false }];
+  let inCharClass = false;
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push({ risky: false });
+      continue;
+    }
+    if (ch === ')') {
+      const group = stack.length > 1 ? stack.pop()! : { risky: false };
+      let j = i + 1;
+      while (j < pattern.length && /\s/.test(pattern[j])) j++;
+      const next = pattern[j];
+      const quantified = next === '*' || next === '+' || next === '?' || next === '{';
+      if (quantified && group.risky) return true;
+      if (quantified) stack[stack.length - 1].risky = true;
+      continue;
+    }
+    if (ch === '|' || ch === '*' || ch === '+' || ch === '?') {
+      stack[stack.length - 1].risky = true;
+    } else if (ch === '{' && /^\{\d+(?:,\d*)?\}/.test(pattern.slice(i))) {
+      stack[stack.length - 1].risky = true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * 5. grep_search: Search text or regex across workspace files (ignoring node_modules/.git)
  */
 export async function grepSearch(query: string, filePattern?: string, maxMatches = 50): Promise<string> {
   const rootDir = process.cwd();
   const matches: string[] = [];
+  const matchLimit = Math.min(
+    MAX_GREP_MATCHES,
+    Math.max(1, Number.isFinite(Number(maxMatches)) ? Math.floor(Number(maxMatches)) : 50)
+  );
   let re: RegExp;
+
+  if (typeof query !== 'string' || !query.trim()) {
+    return 'Error: Missing or invalid "query" argument.';
+  }
+
+  if (isPotentiallyUnsafeRegex(query)) {
+    return `Error: Search pattern is too complex or potentially unsafe (ReDoS). Use a simpler text or regex pattern (max ${MAX_REGEX_PATTERN_LENGTH} chars, avoid nested quantifiers).`;
+  }
 
   try {
     re = new RegExp(query, 'i');
@@ -869,7 +986,7 @@ export async function grepSearch(query: string, filePattern?: string, maxMatches
   const patternFilter = filePattern ? globToRegExp(filePattern) : null;
 
   function walk(dir: string) {
-    if (matches.length >= maxMatches) return;
+    if (matches.length >= matchLimit) return;
     let entries: fs.Dirent[] = [];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -878,7 +995,7 @@ export async function grepSearch(query: string, filePattern?: string, maxMatches
     }
 
     for (const entry of entries) {
-      if (matches.length >= maxMatches) break;
+      if (matches.length >= matchLimit) break;
       if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
 
       const fullPath = path.join(dir, entry.name);
@@ -902,8 +1019,10 @@ export async function grepSearch(query: string, filePattern?: string, maxMatches
           const lines = content.split('\n');
 
           for (let i = 0; i < lines.length; i++) {
-            if (matches.length >= maxMatches) break;
-            if (re.test(lines[i])) {
+            if (matches.length >= matchLimit) break;
+            // Bound the text passed to the regex engine to avoid pathological
+            // backtracking on very long (e.g. minified) lines.
+            if (re.test(lines[i].slice(0, 4000))) {
               const preview = lines[i].trim().slice(0, 160);
               matches.push(`${relPath}:${i + 1}: ${preview}`);
             }
@@ -928,10 +1047,14 @@ export async function grepSearch(query: string, filePattern?: string, maxMatches
 export async function findFiles(pattern: string, maxResults = 50): Promise<string> {
   const rootDir = process.cwd();
   const results: string[] = [];
-  const regex = globToRegExp(pattern);
+  const resultLimit = Math.min(
+    MAX_FIND_RESULTS,
+    Math.max(1, Number.isFinite(Number(maxResults)) ? Math.floor(Number(maxResults)) : 50)
+  );
+  const regex = globToRegExp(String(pattern ?? ''));
 
   function walk(dir: string) {
-    if (results.length >= maxResults) return;
+    if (results.length >= resultLimit) return;
     let entries: fs.Dirent[] = [];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -940,7 +1063,7 @@ export async function findFiles(pattern: string, maxResults = 50): Promise<strin
     }
 
     for (const entry of entries) {
-      if (results.length >= maxResults) break;
+      if (results.length >= resultLimit) break;
       if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
 
       const fullPath = path.join(dir, entry.name);
@@ -965,6 +1088,184 @@ export async function findFiles(pattern: string, maxResults = 50): Promise<strin
   return `Found ${results.length} file(s) matching "${pattern}":\n` + results.join('\n');
 }
 
+const MAX_FETCH_REDIRECTS = 5;
+const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+
+function isPrivateIPv4(address: string): boolean {
+  const parts = address.split('.').map((p) => Number(p));
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+  if (a === 169 && b === 254) return true; // link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19 || b === 51)) return true;
+  if (a === 203 && b === 0 && parts[2] === 113) return true;
+  if (a >= 224) return true; // multicast + reserved + broadcast
+  return false;
+}
+
+/**
+ * Returns true for loopback, private, link-local, multicast, reserved, and
+ * IPv4-mapped private IPv6 addresses. Used to block SSRF via fetch_url.
+ */
+export function isPrivateAddress(address: string): boolean {
+  let addr = address.trim().toLowerCase();
+  if (addr.startsWith('[') && addr.endsWith(']')) addr = addr.slice(1, -1);
+  const zoneIdx = addr.indexOf('%');
+  if (zoneIdx !== -1) addr = addr.slice(0, zoneIdx);
+
+  const family = net.isIP(addr);
+  if (family === 4) return isPrivateIPv4(addr);
+  if (family !== 6) return true;
+
+  if (addr === '::' || addr === '::1') return true;
+
+  // IPv4-mapped / IPv4-compatible IPv6 forms (e.g. ::ffff:127.0.0.1)
+  const mapped = addr.match(/^::ffff:(.+)$/) || addr.match(/^0:0:0:0:0:ffff:(.+)$/);
+  if (mapped) {
+    const v4 = mapped[1];
+    if (net.isIP(v4) === 4) return isPrivateIPv4(v4);
+    const hexPair = v4.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexPair) {
+      const hi = parseInt(hexPair[1], 16);
+      const lo = parseInt(hexPair[2], 16);
+      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateIPv4(dotted);
+    }
+  }
+
+  const firstGroup = parseInt(addr.split(':')[0] || '0', 16);
+  if ((firstGroup & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if ((firstGroup & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((firstGroup & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  return false;
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/\.$/, '');
+  return (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal') ||
+    lower.endsWith('.home.arpa') ||
+    lower === 'metadata.google.internal'
+  );
+}
+
+async function validateFetchTarget(rawUrl: string, signal: AbortSignal): Promise<{ ok: true; url: URL } | { ok: false; error: string }> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: `Invalid URL "${rawUrl}".` };
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, error: `Blocked URL "${rawUrl}": only http:// and https:// are allowed.` };
+  }
+  if (url.username || url.password) {
+    return { ok: false, error: `Blocked URL "${rawUrl}": credentials in URLs are not allowed.` };
+  }
+
+  const hostname = url.hostname;
+  if (!hostname || isBlockedHostname(hostname)) {
+    return { ok: false, error: `Blocked URL "${rawUrl}": local/internal hostnames are not allowed.` };
+  }
+
+  // Literal IP address in the URL
+  const strippedHost = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (net.isIP(strippedHost)) {
+    if (isPrivateAddress(strippedHost)) {
+      return { ok: false, error: `Blocked URL "${rawUrl}": private, loopback, link-local, and reserved addresses are not allowed.` };
+    }
+    return { ok: true, url };
+  }
+
+  // Resolve DNS and reject if any resolved address is non-public
+  try {
+    const addresses = await new Promise<Array<{ address: string; family: number }>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        reject(new Error('DNS lookup timed out'));
+      }, 3000);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new Error('Request aborted'));
+      };
+      if (signal.aborted) {
+        clearTimeout(timer);
+        reject(new Error('Request aborted'));
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+      dns.lookup(hostname, { all: true, verbatim: true }).then(
+        (result) => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', onAbort);
+          resolve(result);
+        },
+        (err) => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        }
+      );
+    });
+    if (!addresses || addresses.length === 0) {
+      return { ok: false, error: `Failed to resolve host "${hostname}".` };
+    }
+    if (addresses.some((entry) => isPrivateAddress(entry.address))) {
+      return { ok: false, error: `Blocked URL "${rawUrl}": host resolves to a private, loopback, link-local, or reserved address.` };
+    }
+  } catch (err: any) {
+    return { ok: false, error: `Failed to resolve host "${hostname}": ${err.message || String(err)}` };
+  }
+
+  return { ok: true, url };
+}
+
+async function readResponseTextCapped(res: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(res.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error(`Response too large (${contentLength} bytes, limit ${maxBytes})`);
+  }
+  if (!res.body) return '';
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - total;
+      if (remaining <= 0) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  return new TextDecoder('utf-8').decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+}
+
 /**
  * 7. fetch_url: Fetch documentation or webpage text from HTTP/HTTPS URL
  */
@@ -975,41 +1276,71 @@ export async function fetchUrl(targetUrl: string): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(targetUrl.trim(), {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) iubcli/2.0',
-        'Accept': 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9',
-      },
-    });
+    let currentUrl = targetUrl.trim();
 
-    if (!res.ok) {
-      return `HTTP error ${res.status}: ${res.statusText}`;
+    for (let hop = 0; hop <= MAX_FETCH_REDIRECTS; hop++) {
+      const validation = await validateFetchTarget(currentUrl, controller.signal);
+      if (!validation.ok) {
+        return `Error: ${validation.error}`;
+      }
+
+      const res = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) iubcli/2.0',
+          'Accept': 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9',
+        },
+      });
+
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const location = res.headers.get('location');
+        if (!location) {
+          return `HTTP error ${res.status}: Redirect without Location header.`;
+        }
+        if (hop === MAX_FETCH_REDIRECTS) {
+          return `Error: Too many redirects while fetching "${targetUrl}".`;
+        }
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          return `Error: Invalid redirect target from "${currentUrl}".`;
+        }
+        currentUrl = nextUrl.toString();
+        continue;
+      }
+
+      if (!res.ok) {
+        return `HTTP error ${res.status}: ${res.statusText}`;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await readResponseTextCapped(res, MAX_FETCH_BYTES);
+
+      if (contentType.includes('application/json')) {
+        return rawText.slice(0, 30000);
+      }
+
+      // Strip HTML and script/style tags and decode basic entities for clean readable text
+      const cleanText = rawText
+        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+        .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const truncated = cleanText.slice(0, 25000);
+      return `[Fetched Content from ${currentUrl} (${truncated.length} chars)]:\n\n${truncated}`;
     }
 
-    const contentType = res.headers.get('content-type') || '';
-    const rawText = await res.text();
-
-    if (contentType.includes('application/json')) {
-      return rawText.slice(0, 30000);
-    }
-
-    // Strip HTML and script/style tags and decode basic entities for clean readable text
-    const cleanText = rawText
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-      .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'")
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    const truncated = cleanText.slice(0, 25000);
-    return `[Fetched Content from ${targetUrl} (${truncated.length} chars)]:\n\n${truncated}`;
+    return `Error: Too many redirects while fetching "${targetUrl}".`;
   } catch (err: any) {
     return `Failed to fetch URL "${targetUrl}": ${err.message}`;
   } finally {

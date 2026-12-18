@@ -91,6 +91,69 @@ function mergePeerUpdate(current: MeshPeerInfo, incoming: unknown): MeshPeerInfo
   };
 }
 
+function tokensMatch(expected: string, provided: unknown): boolean {
+  if (typeof provided !== 'string') return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate and normalize a peer identity supplied over the wire during AUTH.
+ * Prevents malformed/spoofed identity fields (e.g. client claiming isHost or
+ * injecting non-string role/workspace values) from entering peer state.
+ */
+function sanitizeAuthPeer(raw: unknown, previous?: MeshPeerInfo): MeshPeerInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const peer = raw as Partial<MeshPeerInfo>;
+  if (typeof peer.nodeId !== 'string' || !peer.nodeId.trim()) return null;
+
+  const nodeId = peer.nodeId.trim().slice(0, 128);
+  if (previous && nodeId !== previous.nodeId) return null;
+
+  const role =
+    typeof peer.role === 'string' && peer.role.trim().length > 0
+      ? peer.role.trim().slice(0, 64)
+      : previous?.role || 'peer';
+  const mode =
+    peer.mode === 'build' || peer.mode === 'plan'
+      ? peer.mode
+      : previous?.mode || 'build';
+  const model =
+    typeof peer.model === 'string' && peer.model.trim().length > 0
+      ? peer.model.trim().slice(0, 128)
+      : previous?.model || 'unknown';
+  const provider =
+    typeof peer.provider === 'string' && peer.provider.trim().length > 0
+      ? peer.provider.trim().slice(0, 64)
+      : previous?.provider || 'unknown';
+  const workspace =
+    typeof peer.workspace === 'string' && peer.workspace.trim().length > 0
+      ? peer.workspace.trim().slice(0, 512)
+      : previous?.workspace || '';
+  const connectedAt =
+    typeof peer.connectedAt === 'number' && Number.isFinite(peer.connectedAt)
+      ? peer.connectedAt
+      : previous?.connectedAt || Date.now();
+
+  return {
+    nodeId,
+    role,
+    workspace,
+    mode,
+    model,
+    provider,
+    connectedAt,
+    // A remote peer can never claim to be the broker host.
+    isHost: false,
+  };
+}
+
 export interface MeshNodeOptions {
   role?: string;
   port?: number;
@@ -140,7 +203,10 @@ export function getOrCreateMeshToken(customToken?: string): string {
     fs.writeFileSync(tokenFile, newToken, { encoding: 'utf8', mode: 0o600 });
     return newToken;
   } catch {
-    return 'iubcli-local-mesh-token-default';
+    // Never fall back to a hardcoded/predictable token: generate an ephemeral
+    // per-process secret instead. Peers must share a token via --mesh-token or
+    // IUBCLI_MESH_TOKEN if the token file cannot be persisted.
+    return crypto.randomBytes(32).toString('hex');
   }
 }
 
@@ -261,6 +327,7 @@ export class MeshNode extends EventEmitter {
       const server = new WebSocketServer({
         host: '127.0.0.1',
         port: this.port,
+        maxPayload: 1024 * 1024,
       });
 
       server.once('error', (err: any) => {
@@ -307,27 +374,14 @@ export class MeshNode extends EventEmitter {
 
           // 1. Handshake Authentication
           if (msg.type === 'AUTH') {
-            if (msg.token !== this.token) {
+            if (!tokensMatch(this.token, msg.token)) {
               ws.send(JSON.stringify({ type: 'AUTH_FAIL', reason: 'Invalid mesh secret token' }));
               ws.close(4001, 'Unauthorized');
               return;
             }
 
-            if (
-              !msg.peer ||
-              typeof msg.peer !== 'object' ||
-              typeof msg.peer.nodeId !== 'string' ||
-              msg.peer.nodeId.trim().length === 0
-            ) {
-              ws.send(JSON.stringify({ type: 'AUTH_FAIL', reason: 'Invalid peer identity' }));
-              ws.close(4001, 'Invalid Identity');
-              return;
-            }
-
-            clearTimeout(authTimeout);
-
             const previousPeer = authedPeer;
-            if (previousPeer && msg.peer.nodeId !== previousPeer.nodeId) {
+            if (previousPeer && msg.peer?.nodeId !== previousPeer.nodeId) {
               ws.send(
                 JSON.stringify({
                   type: 'AUTH_FAIL',
@@ -340,27 +394,14 @@ export class MeshNode extends EventEmitter {
 
             // A re-AUTH on the same socket is the only sanctioned way to change
             // the role, because it proves possession of the mesh token again.
-            const authed: MeshPeerInfo = previousPeer
-              ? {
-                  ...previousPeer,
-                  role:
-                    typeof msg.peer.role === 'string' && msg.peer.role.trim().length > 0
-                      ? msg.peer.role
-                      : previousPeer.role,
-                  mode:
-                    msg.peer.mode === 'build' || msg.peer.mode === 'plan'
-                      ? msg.peer.mode
-                      : previousPeer.mode,
-                  model:
-                    typeof msg.peer.model === 'string' && msg.peer.model.trim().length > 0
-                      ? msg.peer.model
-                      : previousPeer.model,
-                  provider:
-                    typeof msg.peer.provider === 'string' && msg.peer.provider.trim().length > 0
-                      ? msg.peer.provider
-                      : previousPeer.provider,
-                }
-              : msg.peer;
+            const authed = sanitizeAuthPeer(msg.peer, previousPeer ?? undefined);
+            if (!authed) {
+              ws.send(JSON.stringify({ type: 'AUTH_FAIL', reason: 'Invalid peer identity' }));
+              ws.close(4001, 'Invalid Identity');
+              return;
+            }
+
+            clearTimeout(authTimeout);
 
             authedPeer = authed;
             this.connectedClients.set(ws, authed);
@@ -401,7 +442,7 @@ export class MeshNode extends EventEmitter {
 
           // 2. Route RPC requests & responses
           if (msg.type === 'RPC_REQUEST') {
-            await this.handleIncomingRPCRequest(msg, ws);
+            await this.handleIncomingRPCRequest(msg, ws, authedPeer);
             return;
           }
 
@@ -450,7 +491,7 @@ export class MeshNode extends EventEmitter {
   private startAsClient(): Promise<void> {
     return new Promise((resolve) => {
       const url = `ws://127.0.0.1:${this.port}`;
-      const ws = new WebSocket(url);
+      const ws = new WebSocket(url, { maxPayload: 1024 * 1024 });
       this.clientWs = ws;
       this.isHost = false;
       let settled = false;
@@ -588,19 +629,35 @@ export class MeshNode extends EventEmitter {
   /**
    * Process incoming RPC Request (e.g. tool execution or message).
    */
-  private async handleIncomingRPCRequest(req: MeshRPCRequest, fromWs?: WebSocket): Promise<void> {
+  private async handleIncomingRPCRequest(
+    req: MeshRPCRequest,
+    fromWs?: WebSocket,
+    sender?: MeshPeerInfo
+  ): Promise<void> {
+    // Bind the request identity to the authenticated socket when available so
+    // peers cannot spoof another node's nodeId/role in routed messages.
+    const effectiveFrom = sender?.nodeId ?? req.from;
+    const effectiveFromRole = sender?.role ?? req.fromRole;
+    const target = typeof req.to === 'string' ? req.to : '';
+    const targetLower = target.toLowerCase();
     const targetMatch =
-      req.to === this.nodeId ||
-      req.to.toLowerCase() === this.role.toLowerCase() ||
-      req.to.toLowerCase() === 'all' ||
-      req.to.toLowerCase() === '*';
+      target === this.nodeId ||
+      targetLower === this.role.toLowerCase() ||
+      targetLower === 'all' ||
+      targetLower === '*';
+
+    const sanitizedReq: MeshRPCRequest = {
+      ...req,
+      from: effectiveFrom,
+      fromRole: effectiveFromRole,
+    };
 
     // If I am Host and the request is intended for another client, route it!
     if (this.isHost && !targetMatch) {
       for (const [client, peer] of this.connectedClients) {
-        if (client !== fromWs && (peer.nodeId === req.to || peer.role.toLowerCase() === req.to.toLowerCase())) {
+        if (client !== fromWs && (peer.nodeId === target || peer.role.toLowerCase() === targetLower)) {
           if (client.readyState === WebSocket.OPEN) {
-            client.send(JSON.stringify(req));
+            client.send(JSON.stringify(sanitizedReq));
             return;
           }
         }
@@ -611,9 +668,9 @@ export class MeshNode extends EventEmitter {
         id: req.id,
         from: this.nodeId,
         fromRole: this.role,
-        to: req.from,
+        to: effectiveFrom,
         success: false,
-        error: `Mesh peer "${req.to}" not found or disconnected.`,
+        error: `Mesh peer "${target}" not found or disconnected.`,
       });
       return;
     }
@@ -622,16 +679,16 @@ export class MeshNode extends EventEmitter {
 
     // Handle peer message
     if (req.action === 'peer_message') {
-      const msgText = req.message || '';
-      this.emit('peer_message', { message: msgText, fromRole: req.fromRole, fromNodeId: req.from });
-      this.onPeerMessage?.(msgText, req.fromRole, req.from);
+      const msgText = typeof req.message === 'string' ? req.message : '';
+      this.emit('peer_message', { message: msgText, fromRole: effectiveFromRole, fromNodeId: effectiveFrom });
+      this.onPeerMessage?.(msgText, effectiveFromRole, effectiveFrom);
 
       this.sendRPCResponse({
         type: 'RPC_RESPONSE',
         id: req.id,
         from: this.nodeId,
         fromRole: this.role,
-        to: req.from,
+        to: effectiveFrom,
         success: true,
         result: `Message delivered to ${this.role} (${this.nodeId}).`,
       });
@@ -640,21 +697,21 @@ export class MeshNode extends EventEmitter {
 
     // Handle tool execution request
     if (req.action === 'execute_tool') {
-      const toolName = req.tool || '';
-      const toolArgs = req.args || {};
+      const toolName = typeof req.tool === 'string' ? req.tool : '';
+      const toolArgs = req.args && typeof req.args === 'object' ? req.args : {};
 
       try {
         if (!this.onRemoteToolExecution) {
           throw new Error(`Instance "${this.role}" does not have a tool execution handler configured.`);
         }
 
-        const result = await this.onRemoteToolExecution(toolName, toolArgs, req.fromRole);
+        const result = await this.onRemoteToolExecution(toolName, toolArgs, effectiveFromRole);
         this.sendRPCResponse({
           type: 'RPC_RESPONSE',
           id: req.id,
           from: this.nodeId,
           fromRole: this.role,
-          to: req.from,
+          to: effectiveFrom,
           success: !result.startsWith('Error:'),
           result,
         });
@@ -664,7 +721,7 @@ export class MeshNode extends EventEmitter {
           id: req.id,
           from: this.nodeId,
           fromRole: this.role,
-          to: req.from,
+          to: effectiveFrom,
           success: false,
           error: err.message || String(err),
         });
@@ -678,7 +735,7 @@ export class MeshNode extends EventEmitter {
         id: req.id,
         from: this.nodeId,
         fromRole: this.role,
-        to: req.from,
+        to: effectiveFrom,
         success: true,
         result: this.getMyPeerInfo(),
       });

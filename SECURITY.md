@@ -7,8 +7,8 @@ release; users are encouraged to keep their installation up to date.
 
 | Version | Supported |
 |---|---|
-| `4.2.x` (latest) | Yes |
-| `< 4.2.0` | No — upgrade to the latest release |
+| `5.1.x` (latest) | Yes |
+| `< 5.1.0` | No — upgrade to the latest release |
 
 Update with:
 
@@ -79,14 +79,26 @@ machine. Some practical guidance:
 - **Prefer PLAN mode** for untrusted or unfamiliar codebases:
   `iubcli -M plan` or `/plan` blocks all mutation tools.
 - **Protect your API keys.** They are stored locally via `conf`
-  (`~/.config/iubcli-nodejs` on most systems). Never commit `.env` files,
-  `.npmrc`, or `.iubcli/` directories — they are gitignored for a reason.
+  (`~/.config/iubcli-nodejs` on most systems) with owner-only permissions on
+  POSIX systems. API keys are sent to providers in request headers, not URL
+  query strings. Never commit `.env` files, `.npmrc`, or `.iubcli/`
+  directories — they are gitignored for a reason.
 - **Workspace confinement.** File tools reject paths outside your workspace
-  (absolute paths and `..` traversal are blocked).
+  (absolute paths, `..` traversal, and symlinks — including dangling symlinks —
+  that resolve outside the workspace are blocked, and operations run on the
+  resolved path to avoid symlink-swap races). Chained `cd` steps in
+  `run_command` are also confined to the workspace.
+- **Network fetching.** `fetch_url` only allows HTTP/HTTPS, blocks loopback,
+  private, link-local (including cloud metadata), multicast, and reserved IP
+  ranges (validated after DNS resolution and on every redirect), limits
+  redirects to 5, and caps response bodies at 2 MB.
 - **Mesh networking.** Cross-instance mesh uses a shared token stored at
-  `~/.iubcli/mesh.token` with restricted permissions. Only enable it
-  (`--mesh-port`, `--mesh-token`, or `--no-mesh`) if you need it, and use a
-  strong token.
+  `~/.iubcli/mesh.token` with restricted permissions (or `IUBCLI_MESH_TOKEN` /
+  `--mesh-token`). If the token file cannot be written, an ephemeral random
+  per-process token is used instead of a predictable fallback. Peer identity is
+  bound to the authenticated socket and spoofed `PEER_UPDATE`/`RPC_REQUEST`
+  identities are rejected. Only enable mesh if you need it, keep it bound to
+  localhost, and use a strong token.
 - **Dependencies.** Run `npm audit` periodically; keep `iubcli` updated.
 
 ---
@@ -97,9 +109,9 @@ For contributors, the main security-relevant surfaces are:
 
 | File | Concern |
 |---|---|
-| `src/tools.ts` | Workspace confinement, command allow/deny, user confirmation gates |
-| `src/config.ts` | API key storage and provider configuration |
-| `src/mesh.ts` | Peer discovery, auth token handling, message passing |
+| `src/tools.ts` | Workspace confinement (symlink/TOCTOU-safe), SSRF filtering for `fetch_url`, regex DoS guards, command confirmation gates |
+| `src/config.ts` | API key storage (owner-only permissions), header-based key verification, provider configuration |
+| `src/mesh.ts` | Peer discovery, constant-time token auth, authenticated identity binding, message passing, payload size limits |
 | `src/prompt.ts` | Terminal input handling, escape sequences, paste safety |
 | `src/agent.ts` | Tool-call loop, retry/cascade behavior, prompt assembly |
 

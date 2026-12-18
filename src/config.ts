@@ -221,9 +221,14 @@ async function verifyProviderCredentials(
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
     if (provider === 'gemini') {
+      // Send the key in a header instead of the URL query string so it is not
+      // exposed in proxy logs or error reporting.
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=${encodeURIComponent(apiKey)}`,
-        { signal: controller.signal }
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',
+        {
+          signal: controller.signal,
+          headers: { 'x-goog-api-key': apiKey },
+        }
       );
       clearTimeout(timer);
       if (res.ok) return { ok: true };
@@ -429,6 +434,12 @@ export function saveConfig(config: IUBCLIConfig): void {
     };
   }
   configStore.set('config', config);
+  // Restrict access to the config file since it contains plaintext API keys.
+  try {
+    if (process.platform !== 'win32' && fs.existsSync(configStore.path)) {
+      fs.chmodSync(configStore.path, 0o600);
+    }
+  } catch {}
 }
 
 /**

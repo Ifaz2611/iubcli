@@ -6,6 +6,9 @@ import {
   runCommand,
   grepSearch,
   findFiles,
+  fetchUrl,
+  isPotentiallyUnsafeRegex,
+  isPrivateAddress,
   splitShellCommands,
   globToRegExp,
   safetySession,
@@ -221,6 +224,59 @@ async function testAll() {
   const insideAbsoluteRead = await readFile(path.resolve('package.json'));
   if (!insideAbsoluteRead.includes('File content of')) {
     throw new Error(`readFile rejected a legitimate absolute path inside the workspace: ${insideAbsoluteRead}`);
+  }
+
+  // 19. Symlink escape attempts must be rejected (including dangling links)
+  const linkPath = path.join('temp-test', 'escape-link');
+  try {
+    fs.mkdirSync('temp-test', { recursive: true });
+    fs.symlinkSync(outsideDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    const linkRead = await readFile(path.join(linkPath, 'iubcli-symlink-test.txt'));
+    if (!linkRead.includes('outside the workspace boundary')) {
+      // On Windows a junction target may be resolved differently, but it must still be rejected
+      if (!linkRead.includes('outside')) {
+        throw new Error(`readFile did not reject symlink escape: ${linkRead}`);
+      }
+    }
+    const linkWrite = await writeFile(path.join(linkPath, 'iubcli-symlink-write.txt'), 'escaped!');
+    if (!linkWrite.includes('outside the workspace boundary') && !linkWrite.includes('outside')) {
+      throw new Error(`writeFile did not reject symlink escape: ${linkWrite}`);
+    }
+    if (fs.existsSync(path.join(outsideDir, 'iubcli-symlink-write.txt'))) {
+      throw new Error('writeFile wrote through symlink outside workspace');
+    }
+    fs.unlinkSync(linkPath);
+  } catch (err: any) {
+    // Skip if the OS denies symlink creation (e.g. Windows without dev privileges)
+    if (!/privilege|EPERM|EACCES/i.test(String(err?.code || err?.message || ''))) {
+      throw err;
+    }
+    try { fs.unlinkSync(linkPath); } catch {}
+  }
+
+  // 20. SSRF protection: loopback/private/link-local hosts must be blocked
+  if (isPrivateAddress('127.0.0.1') !== true || isPrivateAddress('169.254.169.254') !== true ||
+      isPrivateAddress('10.0.0.1') !== true || isPrivateAddress('::1') !== true ||
+      isPrivateAddress('::ffff:127.0.0.1') !== true || isPrivateAddress('8.8.8.8') !== false) {
+    throw new Error('isPrivateAddress classification is incorrect');
+  }
+  for (const blocked of ['http://127.0.0.1:1/', 'http://localhost/', 'http://169.254.169.254/latest/meta-data/', 'http://[::1]/']) {
+    const res = await fetchUrl(blocked);
+    if (!res.startsWith('Error: Blocked URL')) {
+      throw new Error(`fetchUrl did not block ${blocked}: ${res}`);
+    }
+  }
+
+  // 21. ReDoS protection for grep_search
+  if (!isPotentiallyUnsafeRegex('(a+)+$') || !isPotentiallyUnsafeRegex('(a|a)+')) {
+    throw new Error('isPotentiallyUnsafeRegex missed a catastrophic pattern');
+  }
+  if (isPotentiallyUnsafeRegex('Hello World')) {
+    throw new Error('isPotentiallyUnsafeRegex flagged a safe pattern');
+  }
+  const redosRes = await grepSearch('(a+)+$', '*.ts');
+  if (!redosRes.startsWith('Error:') || !redosRes.includes('unsafe')) {
+    throw new Error(`grepSearch did not reject unsafe regex: ${redosRes}`);
   }
 
   // Clean up
