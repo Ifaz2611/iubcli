@@ -26,7 +26,7 @@ export function getAppVersion(): string {
       }
     }
   } catch {}
-  _cachedAppVersion = '4.2.10';
+  _cachedAppVersion = '0.0.0-dev';
   return _cachedAppVersion;
 }
 

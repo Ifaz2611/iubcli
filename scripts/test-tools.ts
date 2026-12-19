@@ -304,6 +304,37 @@ async function testAll() {
     throw new Error(`grepSearch did not reject unsafe regex: ${redosRes}`);
   }
 
+  // 22. Secret-bearing dotfiles must be hidden and unreadable via workspace tools
+  fs.mkdirSync('temp-test/.iubcli', { recursive: true });
+  fs.writeFileSync('temp-test/.env', 'SECRET=should-not-leak');
+  fs.writeFileSync('temp-test/.iubcli/mesh.token', 'token-should-not-leak');
+  await writeFile('temp-test/.env.example', 'SECRET=placeholder');
+  const secretRead = await readFile('temp-test/.env');
+  if (!secretRead.includes('Refusing to read secret-bearing file')) {
+    throw new Error(`readFile did not block .env: ${secretRead}`);
+  }
+  const secretTokenRead = await readFile('temp-test/.iubcli/mesh.token');
+  if (!secretTokenRead.includes('Refusing to read secret-bearing file')) {
+    throw new Error(`readFile did not block .iubcli/: ${secretTokenRead}`);
+  }
+  const secretWrite = await writeFile('temp-test/.env', 'overwritten');
+  if (!secretWrite.includes('Refusing to modify secret-bearing file')) {
+    throw new Error(`writeFile did not block .env: ${secretWrite}`);
+  }
+  const secretList = await listFiles('.');
+  if (
+    secretList.split('\n').some((line) => {
+      const item = line.trim();
+      return item === '- temp-test/.env' || item.includes('temp-test/.iubcli');
+    })
+  ) {
+    throw new Error(`listFiles exposed secret dotfiles: ${secretList}`);
+  }
+  const templateRead = await readFile('temp-test/.env.example');
+  if (!templateRead.includes('SECRET=placeholder')) {
+    throw new Error(`readFile should allow .env.example template: ${templateRead}`);
+  }
+
   // Clean up
   fs.rmSync('temp-test', { recursive: true, force: true });
   console.log('All tool tests passed successfully! ');

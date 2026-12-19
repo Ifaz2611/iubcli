@@ -3,7 +3,7 @@ import path from 'node:path';
 import chalk from 'chalk';
 import Conf from 'conf';
 import stringWidth from 'string-width';
-import { fetchUrl, getActiveMeshNode, resolveWorkspacePath } from './tools.js';
+import { fetchUrl, getActiveMeshNode, isSensitiveWorkspacePath, resolveWorkspacePath } from './tools.js';
 import { isImageFile, loadImagePayload, resolveImagePath, type ImagePayload } from './image.js';
 
 export interface OpenCodePromptOptions {
@@ -2505,6 +2505,8 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
       const confined = resolveWorkspacePath(imageResolvedPath);
       if (!confined.ok) continue;
       const resolvedPath = confined.path;
+      // Never ingest secret-bearing dotfiles (.env, .npmrc, .iubcli/, etc.).
+      if (isSensitiveWorkspacePath(path.relative(confined.root, resolvedPath))) continue;
       if (seenPaths.has(resolvedPath)) continue;
       if (!fs.existsSync(resolvedPath)) continue;
       seenPaths.add(resolvedPath);
@@ -2524,7 +2526,10 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
         } catch {}
       } else if (stat.isDirectory()) {
         try {
-          const files = fs.readdirSync(resolvedPath).slice(0, 40);
+          const files = fs
+            .readdirSync(resolvedPath)
+            .filter((name) => !isSensitiveWorkspacePath(name))
+            .slice(0, 40);
           contexts.push(
             `\n--- [Attached Directory Listing: @${rawPath}/ (${files.length} items)] ---\n` +
               files.join('\n') + '\n'

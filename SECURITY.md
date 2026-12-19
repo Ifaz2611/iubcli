@@ -7,8 +7,8 @@ release; users are encouraged to keep their installation up to date.
 
 | Version | Supported |
 |---|---|
-| `5.1.x` (latest) | Yes |
-| `< 5.1.0` | No — upgrade to the latest release |
+| `6.0.x` (latest) | Yes |
+| `< 6.0.0` | No — upgrade to the latest release |
 
 Update with:
 
@@ -83,6 +83,14 @@ machine. Some practical guidance:
   POSIX systems. API keys are sent to providers in request headers, not URL
   query strings. Never commit `.env` files, `.npmrc`, or `.iubcli/`
   directories — they are gitignored for a reason.
+- **Secret dotfiles are off-limits to workspace tools.** `list_files`,
+  `read_file`, `write_file`/`edit_file`, `grep_search`, `find_files`, and
+  `@file` mentions skip or refuse secret-bearing dotfiles and directories
+  (`.env` and `.env.*` except `.env.example`/`.env.sample`/`.env.template`,
+  `.npmrc`, `.netrc`, `.git-credentials`, `.pypirc`, `.pgpass`, `.htpasswd`,
+  `.dockercfg`, and `.iubcli/`, `.ssh/`, `.aws/`, `.gnupg/`, `.kube/`,
+  `.docker/`). Edit secrets manually or through `/config`; provider setup still
+  reads keys from `.env` internally without exposing their values to the model.
 - **Workspace confinement.** File tools reject paths outside your workspace
   (absolute paths, `..` traversal, and symlinks — including dangling symlinks —
   that resolve outside the workspace are blocked, and operations run on the

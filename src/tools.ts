@@ -98,6 +98,62 @@ const IGNORED_DIRS = new Set([
   '.idea',
 ]);
 
+// Dotfiles/directories that commonly hold credentials or secrets. Workspace
+// tools refuse to expose or modify these; `.env.example` / `.env.sample` /
+// `.env.template` stay readable as documentation templates.
+const SENSITIVE_DOT_DIRS = new Set([
+  '.git',
+  '.iubcli',
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  '.config',
+]);
+
+const SENSITIVE_DOT_FILES = new Set([
+  '.env',
+  '.npmrc',
+  '.netrc',
+  '.git-credentials',
+  '.pypirc',
+  '.pgpass',
+  '.my.cnf',
+  '.htpasswd',
+  '.dockercfg',
+]);
+
+const SAFE_ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.template']);
+
+/**
+ * Returns true when a workspace-relative path points at a secret-bearing
+ * dotfile or dot-directory (e.g. `.env`, `.env.local`, `.npmrc`, `.iubcli/...`).
+ */
+export function isSensitiveWorkspacePath(input: string): boolean {
+  const normalized = input.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  for (const segment of normalized.split('/')) {
+    if (!segment) continue;
+    const lower = segment.toLowerCase();
+    if (SENSITIVE_DOT_DIRS.has(lower) || SENSITIVE_DOT_FILES.has(lower)) {
+      return true;
+    }
+    if (lower.startsWith('.env.') && !SAFE_ENV_TEMPLATES.has(lower)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sensitivePathError(filePath: string, action: 'read' | 'modify'): string {
+  const verb = action === 'read' ? 'read' : 'modify';
+  return (
+    `Error: Refusing to ${verb} secret-bearing file "${filePath}" through workspace tools. ` +
+    'Dotfiles such as .env, .npmrc, or .iubcli/ are excluded to avoid leaking credentials; ' +
+    'manage them manually or via /config.'
+  );
+}
+
 type WorkspacePathResult =
   | { ok: true; path: string; root: string }
   | { ok: false; error: string };
@@ -219,6 +275,10 @@ export async function listFiles(dirPath = '.'): Promise<string> {
     return `Error: "${dirPath}" is not a directory.`;
   }
 
+  if (isSensitiveWorkspacePath(path.relative(rootDir, targetDir))) {
+    return sensitivePathError(dirPath, 'read');
+  }
+
   const results: string[] = [];
 
   function scan(currentPath: string, depth = 0) {
@@ -231,12 +291,15 @@ export async function listFiles(dirPath = '.'): Promise<string> {
       return; // Skip unreadable directories instead of aborting the whole listing
     }
     for (const entry of entries) {
-      if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.git')) {
-        continue;
-      }
-
       const fullPath = path.join(currentPath, entry.name);
       const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+      if (
+        IGNORED_DIRS.has(entry.name) ||
+        entry.name.startsWith('.git') ||
+        isSensitiveWorkspacePath(relPath)
+      ) {
+        continue;
+      }
 
       if (entry.isDirectory()) {
         results.push(relPath + '/');
@@ -266,6 +329,10 @@ export async function readFile(filePath: string): Promise<string> {
   const resolved = resolveWorkspacePath(filePath);
   if (!resolved.ok) return resolved.error;
   const targetFile = resolved.path;
+
+  if (isSensitiveWorkspacePath(path.relative(resolved.root, targetFile))) {
+    return sensitivePathError(filePath, 'read');
+  }
 
   if (!fs.existsSync(targetFile)) {
     return `Error: File "${filePath}" does not exist.`;
@@ -306,6 +373,10 @@ export async function writeFile(filePath: string, content: string, signal?: Abor
   const rootDir = resolved.root;
   const targetFile = resolved.path;
   const dirName = path.dirname(targetFile);
+
+  if (isSensitiveWorkspacePath(path.relative(rootDir, targetFile))) {
+    return sensitivePathError(filePath, 'modify');
+  }
 
   // Safety confirmation check
   if (!safetySession.autoApproveAll) {
@@ -377,6 +448,10 @@ export async function editFile(
   if (!resolved.ok) return resolved.error;
   const rootDir = resolved.root;
   const targetFile = resolved.path;
+
+  if (isSensitiveWorkspacePath(path.relative(rootDir, targetFile))) {
+    return sensitivePathError(filePath, 'modify');
+  }
 
   if (!fs.existsSync(targetFile)) {
     return `Error: File "${filePath}" does not exist. Use write_file to create new files.`;

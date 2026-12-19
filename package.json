@@ -9,6 +9,7 @@
   },
   "files": [
     "dist",
+    "RELEASING.md",
     "!public",
     "!public/**"
   ],
