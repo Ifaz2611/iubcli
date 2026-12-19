@@ -6,7 +6,7 @@
 
 ## What is IUB CLI?
 
-IUB CLI (`iubcli`) is a terminal coding agent that runs locally on your machine. You bring your own API key (BYOK) — there is no IUB account, no subscription, and no hosted middleman. It can read and edit files, run shell commands, search the web, and plan changes in your codebase.
+IUB CLI (`iubcli`) is a terminal coding agent that runs locally on your machine. You bring your own API key — there is no IUB account, no subscription, and no hosted middleman. It can read and edit files, run shell commands, search the web, and plan changes in your codebase.
 
 It has two modes:
 

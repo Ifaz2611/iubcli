@@ -61,8 +61,8 @@ Alternatively, contact the maintainer directly through GitHub:
 ### Out of scope
 
 - Vulnerabilities in third-party providers (Google, OpenRouter, Groq, etc.)
-- Issues requiring a malicious provider endpoint — BYOK means you choose and
-  trust your provider
+- Issues requiring a malicious provider endpoint — you choose and trust your
+  own provider
 - Social engineering or attacks requiring physical access to your machine
 - Denial-of-service against the npm registry or GitHub itself
 

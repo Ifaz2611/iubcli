@@ -957,8 +957,8 @@ export function showTokenLimitsGuide(): void {
   );
   console.log(chalk.gray('Groq delivers 500+ tokens/second inference with a generous 14,400 requests/day free quota!\n'));
 
-  // 5. Frontier Flagship Coding Agents (BYOK)
-  console.log(chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / BYOK)'));
+  // 5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)
+  console.log(chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)'));
   console.log(`   • ${chalk.white('anthropic/claude-3.5-sonnet')} : ${chalk.cyan('200,000 tokens')} context | Top-ranked coding benchmark model`);
   console.log(`   • ${chalk.white('openai/gpt-4o')}               : ${chalk.cyan('128,000 tokens')} context | Flagship multimodal developer agent`);
   console.log(`   • ${chalk.white('openai/o3-mini')}             : ${chalk.cyan('200,000 tokens')} context | Deep STEM & competitive reasoning`);
@@ -1155,7 +1155,7 @@ export function showAbout(): void {
   bullet('Autonomous coding:', 'Inspects, creates, surgically edits files, and runs shell commands.');
   bullet('Workspace mesh:', 'Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.');
   bullet('Instant abort:', 'Real-time Escape key listener halts generation and subprocesses instantly.');
-  bullet('83+ models:', 'Google Gemini, DeepSeek, Groq, OpenRouter, and flagship BYOK.');
+  bullet('83+ models:', 'Google Gemini, DeepSeek, Groq, OpenRouter, and frontier models.');
   console.log(horizontalRule(width) + '\n');
 }
 
@@ -1234,7 +1234,7 @@ export function renderAllTokensExhaustedReport(): void {
     `     Run: ${chalk.white('ollama run deepseek-r1')} or ${chalk.white('ollama run qwen2.5-coder')}`
   );
   console.log(`     Then type ${chalk.yellow('/local')} inside IUB CLI to switch instantly!`);
-  console.log(`  2. ${chalk.green.bold('Add a BYOK API Key (OpenAI, Anthropic, DeepSeek, Groq):')}`);
+  console.log(`  2. ${chalk.green.bold('Add an API Key (OpenAI, Anthropic, DeepSeek, Groq):')}`);
   console.log(`     Run ${chalk.yellow('/config')} or ${chalk.yellow('/provider')} to insert a key with custom quotas.`);
   console.log(`  3. ${chalk.green.bold('Wait for Renewal:')}`);
   console.log(`     Tokens will automatically be restored in ${hours}h ${minutes}m.\n`);

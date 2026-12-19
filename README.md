@@ -4,12 +4,12 @@
 
 # IUB CLI
 
-> Autonomous BYOK terminal coding agent for English workflows, with BUILD and PLAN modes, local-first configuration, and resilient free-model failover.
+> Autonomous terminal coding agent for English workflows, with BUILD and PLAN modes, local-first configuration, and resilient free-model failover.
 
 [![npm version](https://img.shields.io/npm/v/iubcli.svg?style=flat-square&color=00A3FF)](https://www.npmjs.com/package/iubcli)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg?style=flat-square)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](license)
-[![BYOK](https://img.shields.io/badge/BYOK-100%25%20Serverless-blue.svg?style=flat-square)](#bring-your-own-key-byok)
+[![Serverless](https://img.shields.io/badge/Serverless-100%25-blue.svg?style=flat-square)](#bring-your-own-api-key)
 [![GitHub](https://img.shields.io/badge/GitHub-Ifaz2611%2Fiubcli-181717.svg?style=flat-square&logo=github&logoColor=white)](https://github.com/Ifaz2611/iubcli)
 
 ```
@@ -33,7 +33,7 @@ Core design points:
 
 - **BUILD Mode:** autonomous coding with file reads/writes, edits, shell commands, web search, image input, and project inspection.
 - **PLAN Mode:** read-only architecture and planning mode for senior-engineer style analysis.
-- **BYOK:** bring your own Gemini, OpenRouter, DeepSeek, Groq, Cerebras, Ollama, or custom OpenAI-compatible endpoint.
+- **Bring your own key:** connect Gemini, OpenRouter, DeepSeek, Groq, Cerebras, Ollama, or a custom OpenAI-compatible endpoint.
 - **Auto-cascade:** rotates through available free models when quotas or rate limits are hit.
 - **Local-first:** configuration is stored on your machine through `conf`; there is no hosted middleman.
 - **Zero-key fallback:** if no provider is configured in a non-interactive run, IUB CLI can start with a built-in free starter endpoint or detect local Ollama.
@@ -299,7 +299,7 @@ Inside interactive chat:
 
 ---
 
-## Bring Your Own Key (BYOK)
+## Bring Your Own API Key
 
 IUB CLI does not require a subscription. You can connect free or paid provider keys depending on your needs.
 

@@ -282,7 +282,7 @@ const versionLabel = isTermux()
 
 program
   .name('iubcli')
-  .description('IUB CLI — Next-Gen Autonomous BYOK terminal coding agent.')
+  .description('IUB CLI — Next-Gen Autonomous terminal coding agent.')
   .version(versionLabel, '-v, --version', 'Output the current version')
   .option('-m, --model <model>', 'Override model for this session')
   .option('-M, --mode <mode>', 'Execution mode: "build" (default) or "plan"', 'build')
