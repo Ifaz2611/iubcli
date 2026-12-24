@@ -81,7 +81,7 @@ async function main(): Promise<void> {
 
   // 2. Abort fired while probes are in flight (after the ~500ms local Ollama
   //    detection window, which has its own short timeout).
-  //  adding the flight for the Time out senerio 
+  //  adding the flight for the Time out senerio
   const midScan = new AbortController();
   const config = makeConfig();
   const abortTimer = setTimeout(() => midScan.abort(), 700);
