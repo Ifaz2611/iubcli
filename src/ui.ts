@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import chalk from 'chalk';
 import stringWidth from 'string-width';
-import { marked } from 'marked';
+import { marked, type MarkedExtension } from 'marked';
 import { markedTerminal } from 'marked-terminal';
 import { interactiveSelect, stripTerminalEscapes, truncateWithAnsi } from './prompt.js';
 import { resolveWorkspacePath } from './tools.js';
@@ -19,7 +19,7 @@ marked.use(
     reflowText: true,
     showSectionPrefix: false,
     unescape: true,
-  })
+  }) as unknown as MarkedExtension
 );
 
 /**
