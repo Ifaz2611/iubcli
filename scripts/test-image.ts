@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { isImageFile, getImageMimeType, loadImagePayload, captureClipboardImage } from '../src/image.js';
+import {
+  isImageFile,
+  getImageMimeType,
+  loadImagePayload,
+  captureClipboardImage,
+} from '../src/image.js';
 
 console.log('--- Testing image.ts ---');
 
@@ -12,7 +17,8 @@ console.log('mime png:', getImageMimeType('test.png') === 'image/png');
 console.log('mime jpeg:', getImageMimeType('test.jpg') === 'image/jpeg');
 
 // 2. Load payload
-const sampleBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const sampleBase64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const testImgPath = path.resolve(process.cwd(), 'temp_sample.png');
 fs.writeFileSync(testImgPath, Buffer.from(sampleBase64, 'base64'));
 
@@ -37,7 +43,10 @@ if (fakePayload !== null) {
 
 // 3. Clipboard capture test (safe non-failing check)
 const clipResult = captureClipboardImage();
-console.log('Clipboard capture callable without throwing:', clipResult === null || typeof clipResult === 'string');
+console.log(
+  'Clipboard capture callable without throwing:',
+  clipResult === null || typeof clipResult === 'string'
+);
 
 console.log('All image tests passed! ');
 process.exit(0);

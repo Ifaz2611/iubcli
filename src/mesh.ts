@@ -72,8 +72,7 @@ function mergePeerUpdate(current: MeshPeerInfo, incoming: unknown): MeshPeerInfo
     return null;
   }
 
-  const mode =
-    update.mode === 'build' || update.mode === 'plan' ? update.mode : current.mode;
+  const mode = update.mode === 'build' || update.mode === 'plan' ? update.mode : current.mode;
   const model =
     typeof update.model === 'string' && cleanPeerText(update.model, 128).length > 0
       ? cleanPeerText(update.model, 128)
@@ -109,7 +108,10 @@ function tokensMatch(expected: string, provided: unknown): boolean {
  * injecting non-string role/workspace values) from entering peer state.
  */
 function cleanPeerText(value: string, maxLength: number): string {
-  return value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, maxLength);
+  return value
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .trim()
+    .slice(0, maxLength);
 }
 
 function sanitizeAuthPeer(raw: unknown, previous?: MeshPeerInfo): MeshPeerInfo | null {
@@ -125,9 +127,7 @@ function sanitizeAuthPeer(raw: unknown, previous?: MeshPeerInfo): MeshPeerInfo |
       ? cleanPeerText(peer.role, 64)
       : previous?.role || 'peer';
   const mode =
-    peer.mode === 'build' || peer.mode === 'plan'
-      ? peer.mode
-      : previous?.mode || 'build';
+    peer.mode === 'build' || peer.mode === 'plan' ? peer.mode : previous?.mode || 'build';
   const model =
     typeof peer.model === 'string' && cleanPeerText(peer.model, 128).length > 0
       ? cleanPeerText(peer.model, 128)
@@ -196,12 +196,16 @@ export function getOrCreateMeshToken(customToken?: string): string {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
     if (process.platform !== 'win32') {
-      try { fs.chmodSync(dir, 0o700); } catch {}
+      try {
+        fs.chmodSync(dir, 0o700);
+      } catch {}
     }
 
     if (fs.existsSync(tokenFile)) {
       if (process.platform !== 'win32') {
-        try { fs.chmodSync(tokenFile, 0o600); } catch {}
+        try {
+          fs.chmodSync(tokenFile, 0o600);
+        } catch {}
       }
       const existing = fs.readFileSync(tokenFile, 'utf8').trim();
       if (existing.length >= 16) {
@@ -212,7 +216,9 @@ export function getOrCreateMeshToken(customToken?: string): string {
     const newToken = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(tokenFile, newToken, { encoding: 'utf8', mode: 0o600 });
     if (process.platform !== 'win32') {
-      try { fs.chmodSync(tokenFile, 0o600); } catch {}
+      try {
+        fs.chmodSync(tokenFile, 0o600);
+      } catch {}
     }
     return newToken;
   } catch {
@@ -228,7 +234,12 @@ export function getOrCreateMeshToken(customToken?: string): string {
  */
 export function autoDetectRole(workspace = process.cwd()): string {
   const base = path.basename(workspace).toLowerCase();
-  if (base.includes('front') || base.includes('client') || base.includes('ui') || base.includes('web')) {
+  if (
+    base.includes('front') ||
+    base.includes('client') ||
+    base.includes('ui') ||
+    base.includes('web')
+  ) {
     return 'frontend';
   }
   if (base.includes('back') || base.includes('server') || base.includes('api')) {
@@ -241,10 +252,22 @@ export function autoDetectRole(workspace = process.cwd()): string {
       const raw = fs.readFileSync(pkgPath, 'utf8');
       const pkg = JSON.parse(raw);
       const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-      if (allDeps['next'] || allDeps['react'] || allDeps['vue'] || allDeps['vite'] || allDeps['svelte']) {
+      if (
+        allDeps['next'] ||
+        allDeps['react'] ||
+        allDeps['vue'] ||
+        allDeps['vite'] ||
+        allDeps['svelte']
+      ) {
         return 'frontend';
       }
-      if (allDeps['express'] || allDeps['@nestjs/core'] || allDeps['fastify'] || allDeps['koa'] || allDeps['prisma']) {
+      if (
+        allDeps['express'] ||
+        allDeps['@nestjs/core'] ||
+        allDeps['fastify'] ||
+        allDeps['koa'] ||
+        allDeps['prisma']
+      ) {
         return 'backend';
       }
     }
@@ -516,7 +539,9 @@ export class MeshNode extends EventEmitter {
         resolve();
       };
       const connectTimer = setTimeout(() => {
-        try { ws.terminate(); } catch {}
+        try {
+          ws.terminate();
+        } catch {}
         done();
       }, 2500);
 
@@ -547,7 +572,9 @@ export class MeshNode extends EventEmitter {
 
           if (msg.type === 'AUTH_FAIL') {
             this.running = false;
-            try { ws.close(); } catch {}
+            try {
+              ws.close();
+            } catch {}
             done();
             return;
           }
@@ -669,7 +696,10 @@ export class MeshNode extends EventEmitter {
     // If I am Host and the request is intended for another client, route it!
     if (this.isHost && !targetMatch) {
       for (const [client, peer] of this.connectedClients) {
-        if (client !== fromWs && (peer.nodeId === target || peer.role.toLowerCase() === targetLower)) {
+        if (
+          client !== fromWs &&
+          (peer.nodeId === target || peer.role.toLowerCase() === targetLower)
+        ) {
           if (client.readyState === WebSocket.OPEN) {
             client.send(JSON.stringify(sanitizedReq));
             return;
@@ -694,7 +724,11 @@ export class MeshNode extends EventEmitter {
     // Handle peer message
     if (req.action === 'peer_message') {
       const msgText = typeof req.message === 'string' ? req.message : '';
-      this.emit('peer_message', { message: msgText, fromRole: effectiveFromRole, fromNodeId: effectiveFrom });
+      this.emit('peer_message', {
+        message: msgText,
+        fromRole: effectiveFromRole,
+        fromNodeId: effectiveFrom,
+      });
       this.onPeerMessage?.(msgText, effectiveFromRole, effectiveFrom);
 
       this.sendRPCResponse({
@@ -716,7 +750,9 @@ export class MeshNode extends EventEmitter {
 
       try {
         if (!this.onRemoteToolExecution) {
-          throw new Error(`Instance "${this.role}" does not have a tool execution handler configured.`);
+          throw new Error(
+            `Instance "${this.role}" does not have a tool execution handler configured.`
+          );
         }
 
         const result = await this.onRemoteToolExecution(toolName, toolArgs, effectiveFromRole);
@@ -871,9 +907,10 @@ export class MeshNode extends EventEmitter {
     const peer = this.findPeer(targetRoleOrId);
     if (!peer) {
       const activePeers = this.listPeers().filter((p) => p.nodeId !== this.nodeId);
-      const peerSummary = activePeers.length > 0
-        ? `Connected peers: ${activePeers.map((p) => `"${p.role}" (${p.workspace})`).join(', ')}`
-        : 'No other IUB CLI instances are currently connected.';
+      const peerSummary =
+        activePeers.length > 0
+          ? `Connected peers: ${activePeers.map((p) => `"${p.role}" (${p.workspace})`).join(', ')}`
+          : 'No other IUB CLI instances are currently connected.';
       return `Error: Peer instance "${targetRoleOrId}" not found in mesh. ${peerSummary}`;
     }
 
@@ -896,7 +933,9 @@ export class MeshNode extends EventEmitter {
     return new Promise((resolve) => {
       const timeoutTimer = setTimeout(() => {
         this.pendingRequests.delete(reqId);
-        resolve(`Error: Remote tool call "${toolName}" on "${targetRoleOrId}" timed out (${Math.round(timeoutMs / 1000)}s).`);
+        resolve(
+          `Error: Remote tool call "${toolName}" on "${targetRoleOrId}" timed out (${Math.round(timeoutMs / 1000)}s).`
+        );
       }, timeoutMs);
 
       this.pendingRequests.set(reqId, {
@@ -928,7 +967,9 @@ export class MeshNode extends EventEmitter {
         // leaving the request pending until the RPC timeout fires.
         clearTimeout(timeoutTimer);
         this.pendingRequests.delete(reqId);
-        resolve(`Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`);
+        resolve(
+          `Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`
+        );
       } else if (this.clientWs && this.clientWs.readyState === WebSocket.OPEN) {
         this.clientWs.send(raw);
       } else {
@@ -997,7 +1038,9 @@ export class MeshNode extends EventEmitter {
         }
         clearTimeout(timeoutTimer);
         this.pendingRequests.delete(reqId);
-        resolve(`Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`);
+        resolve(
+          `Error: Peer "${targetRoleOrId}" is not reachable (socket closed or disconnected).`
+        );
       } else if (this.clientWs && this.clientWs.readyState === WebSocket.OPEN) {
         this.clientWs.send(raw);
       } else {
@@ -1082,7 +1125,9 @@ export class MeshNode extends EventEmitter {
     if (this.wss) {
       try {
         for (const [client] of this.connectedClients) {
-          try { client.close(); } catch {}
+          try {
+            client.close();
+          } catch {}
         }
         this.connectedClients.clear();
         this.wss.close();

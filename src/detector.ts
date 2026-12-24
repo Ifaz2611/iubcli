@@ -18,7 +18,7 @@ export interface ProjectContext {
 
 /**
  * Intelligent Project Context Detector (Pre-Flight Analyzer)
- * 
+ *
  * Inspects workspace manifests, dependencies, frameworks, package managers,
  * and git status to provide instant ambient intelligence to the agent.
  */
@@ -35,7 +35,10 @@ export function detectProjectContext(rootDir: string = process.cwd()): ProjectCo
   const keyDirectories: string[] = [];
 
   // 1. Detect Package Manager by Lockfile
-  if (fs.existsSync(path.join(rootDir, 'bun.lockb')) || fs.existsSync(path.join(rootDir, 'bun.lock'))) {
+  if (
+    fs.existsSync(path.join(rootDir, 'bun.lockb')) ||
+    fs.existsSync(path.join(rootDir, 'bun.lock'))
+  ) {
     packageManager = 'bun';
   } else if (fs.existsSync(path.join(rootDir, 'pnpm-lock.yaml'))) {
     packageManager = 'pnpm';
@@ -73,7 +76,8 @@ export function detectProjectContext(rootDir: string = process.cwd()): ProjectCo
       }
 
       if (allDeps['next']) {
-        const isAppRouter = fs.existsSync(path.join(rootDir, 'app')) || fs.existsSync(path.join(rootDir, 'src/app'));
+        const isAppRouter =
+          fs.existsSync(path.join(rootDir, 'app')) || fs.existsSync(path.join(rootDir, 'src/app'));
         framework = isAppRouter ? 'Next.js (App Router)' : 'Next.js (Pages Router)';
       } else if (allDeps['@remix-run/react']) {
         framework = 'Remix';
@@ -98,7 +102,10 @@ export function detectProjectContext(rootDir: string = process.cwd()): ProjectCo
   }
 
   // 4. Python Ecosystem
-  if (fs.existsSync(path.join(rootDir, 'requirements.txt')) || fs.existsSync(path.join(rootDir, 'pyproject.toml'))) {
+  if (
+    fs.existsSync(path.join(rootDir, 'requirements.txt')) ||
+    fs.existsSync(path.join(rootDir, 'pyproject.toml'))
+  ) {
     language = 'Python';
     packageManager = 'pip';
     if (fs.existsSync(path.join(rootDir, 'requirements.txt'))) {
@@ -123,7 +130,17 @@ export function detectProjectContext(rootDir: string = process.cwd()): ProjectCo
   }
 
   // 6. Key Directories
-  const candidateDirs = ['src', 'app', 'pages', 'components', 'lib', 'server', 'api', 'tests', 'public'];
+  const candidateDirs = [
+    'src',
+    'app',
+    'pages',
+    'components',
+    'lib',
+    'server',
+    'api',
+    'tests',
+    'public',
+  ];
   for (const dir of candidateDirs) {
     if (fs.existsSync(path.join(rootDir, dir))) {
       keyDirectories.push(dir);
@@ -181,7 +198,9 @@ export function detectProjectContext(rootDir: string = process.cwd()): ProjectCo
   }
 
   if (gitBranch) {
-    summaryLines.push(`- Git Status: branch "${gitBranch}" (${gitDirty ? 'uncommitted changes' : 'clean'})`);
+    summaryLines.push(
+      `- Git Status: branch "${gitBranch}" (${gitDirty ? 'uncommitted changes' : 'clean'})`
+    );
   }
 
   return {

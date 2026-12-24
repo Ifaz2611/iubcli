@@ -154,9 +154,7 @@ function sensitivePathError(filePath: string, action: 'read' | 'modify'): string
   );
 }
 
-type WorkspacePathResult =
-  | { ok: true; path: string; root: string }
-  | { ok: false; error: string };
+type WorkspacePathResult = { ok: true; path: string; root: string } | { ok: false; error: string };
 
 /**
  * Confines a user/model-supplied path to the current workspace.
@@ -358,7 +356,11 @@ export async function readFile(filePath: string): Promise<string> {
 /**
  * 3. write_file: Write or update a file (with safety confirmation)
  */
-export async function writeFile(filePath: string, content: string, signal?: AbortSignal): Promise<string> {
+export async function writeFile(
+  filePath: string,
+  content: string,
+  signal?: AbortSignal
+): Promise<string> {
   if (signal?.aborted) {
     return 'Action cancelled by user (Escape key pressed).';
   }
@@ -530,7 +532,11 @@ export async function editFile(
   const loneLfCount = (content.match(/\n/g) || []).length - crlfCount;
   const fileEol = crlfCount > loneLfCount ? '\r\n' : '\n';
   const matchedRegion = content.slice(matchStart, matchEnd);
-  const regionEol = matchedRegion.includes('\r\n') ? '\r\n' : matchedRegion.includes('\n') ? '\n' : fileEol;
+  const regionEol = matchedRegion.includes('\r\n')
+    ? '\r\n'
+    : matchedRegion.includes('\n')
+      ? '\n'
+      : fileEol;
 
   // Perform literal replacement without $-pattern expansion
   if (effectiveReplacement.includes('\n')) {
@@ -538,9 +544,7 @@ export async function editFile(
   }
 
   const updatedContent =
-    content.slice(0, matchStart) +
-    effectiveReplacement +
-    content.slice(matchEnd);
+    content.slice(0, matchStart) + effectiveReplacement + content.slice(matchEnd);
 
   // Track session history for /undo and /diff
   sessionFileHistory.push({
@@ -650,7 +654,10 @@ function parseDirectoryChangeCommand(subCommand: string, currentCwd: string): st
   const match = subCommand.trim().match(/^(?:cd|chdir|pushd|Set-Location|sl)\s+(.+)$/i);
   if (!match) return null;
   let target = match[1].trim();
-  if ((target.startsWith('"') && target.endsWith('"')) || (target.startsWith("'") && target.endsWith("'"))) {
+  if (
+    (target.startsWith('"') && target.endsWith('"')) ||
+    (target.startsWith("'") && target.endsWith("'"))
+  ) {
     target = target.slice(1, -1).trim();
   }
   if (!target || target.startsWith('-')) return null;
@@ -715,7 +722,9 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
       const nextDir = parseDirectoryChangeCommand(sub, effectiveCwd);
       if (nextDir) {
         effectiveCwd = nextDir;
-        stepResults.push(`[Step ${i + 1}/${subCommands.length}: ${sub}]\nChanged working directory to "${effectiveCwd}".`);
+        stepResults.push(
+          `[Step ${i + 1}/${subCommands.length}: ${sub}]\nChanged working directory to "${effectiveCwd}".`
+        );
         continue;
       }
 
@@ -723,8 +732,14 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
       stepResults.push(`[Step ${i + 1}/${subCommands.length}: ${sub}]\n${res}`);
 
       // If a step fails, abort subsequent steps immediately so the model can self-heal without wasting time
-      if (res.includes('Command exited with status code') || res.includes('Command timed out') || res.includes('failed to start')) {
-        console.log(chalk.yellow(`\nStep ${i + 1} exited with error. Stopping subsequent steps immediately.`));
+      if (
+        res.includes('Command exited with status code') ||
+        res.includes('Command timed out') ||
+        res.includes('failed to start')
+      ) {
+        console.log(
+          chalk.yellow(`\nStep ${i + 1} exited with error. Stopping subsequent steps immediately.`)
+        );
         break;
       }
     }
@@ -740,11 +755,18 @@ async function executeSequentialCommand(command: string, signal?: AbortSignal): 
  * Smart Diagnostic Engine: Analyzes failed commands and generates exact,
  * actionable self-healing recommendations for the model.
  */
-function diagnoseCommandFailure(command: string, stdout: string, stderr: string, code: number): string | null {
+function diagnoseCommandFailure(
+  command: string,
+  stdout: string,
+  stderr: string,
+  code: number
+): string | null {
   const combined = stdout + '\n' + stderr;
 
   // 1. Missing npm / Node.js package
-  const nodeModuleMatch = combined.match(/(?:Cannot find module|Module not found: Can't resolve) ['"]([^'"]+)['"]/i);
+  const nodeModuleMatch = combined.match(
+    /(?:Cannot find module|Module not found: Can't resolve) ['"]([^'"]+)['"]/i
+  );
   if (nodeModuleMatch && nodeModuleMatch[1] && !nodeModuleMatch[1].startsWith('.')) {
     const pkg = nodeModuleMatch[1].startsWith('@')
       ? nodeModuleMatch[1].split('/').slice(0, 2).join('/')
@@ -753,13 +775,17 @@ function diagnoseCommandFailure(command: string, stdout: string, stderr: string,
   }
 
   // 2. Missing Python package
-  const pyModuleMatch = combined.match(/(?:ModuleNotFoundError: No module named|ImportError: cannot import name) ['"]([^'"]+)['"]/i);
+  const pyModuleMatch = combined.match(
+    /(?:ModuleNotFoundError: No module named|ImportError: cannot import name) ['"]([^'"]+)['"]/i
+  );
   if (pyModuleMatch && pyModuleMatch[1]) {
     return `IUB CLI Smart Diagnostic: Missing Python package "${pyModuleMatch[1]}" detected. Recommendation: run "pip install ${pyModuleMatch[1]}".`;
   }
 
   // 3. Port collision (EADDRINUSE)
-  const portMatch = combined.match(/EADDRINUSE.*?[:\s](\d{4,5})\b/i) || combined.match(/port (\d{4,5}) is already in use/i);
+  const portMatch =
+    combined.match(/EADDRINUSE.*?[:\s](\d{4,5})\b/i) ||
+    combined.match(/port (\d{4,5}) is already in use/i);
   if (portMatch) {
     return `IUB CLI Smart Diagnostic: Port ${portMatch[1]} is already occupied. Recommendation: use a different port (e.g. PORT=${parseInt(portMatch[1], 10) + 1}) or terminate the existing process.`;
   }
@@ -801,7 +827,11 @@ function terminateChildTree(child: ReturnType<typeof spawn>): void {
 /**
  * Spawns an individual command non-interactively with detached stdin and auto-timeout.
  */
-function runActualProcess(command: string, signal?: AbortSignal, cwd: string = process.cwd()): Promise<string> {
+function runActualProcess(
+  command: string,
+  signal?: AbortSignal,
+  cwd: string = process.cwd()
+): Promise<string> {
   if (signal?.aborted) {
     return Promise.resolve('Command aborted by user (Escape).');
   }
@@ -815,14 +845,27 @@ function runActualProcess(command: string, signal?: AbortSignal, cwd: string = p
 
     if (isWindows) {
       // Auto-inject -UseBasicParsing if Invoke-WebRequest or iwr is used without it
-      if (/\b(Invoke-WebRequest|iwr)\b/i.test(sanitizedCommand) && !/-UseBasicParsing\b/i.test(sanitizedCommand)) {
-        sanitizedCommand = sanitizedCommand.replace(/\b(Invoke-WebRequest|iwr)\b/gi, '$1 -UseBasicParsing');
+      if (
+        /\b(Invoke-WebRequest|iwr)\b/i.test(sanitizedCommand) &&
+        !/-UseBasicParsing\b/i.test(sanitizedCommand)
+      ) {
+        sanitizedCommand = sanitizedCommand.replace(
+          /\b(Invoke-WebRequest|iwr)\b/gi,
+          '$1 -UseBasicParsing'
+        );
       }
 
       // Non-interactive PowerShell environment
       const wrappedCmd = `$ConfirmPreference = 'None'; $ProgressPreference = 'SilentlyContinue'; ${sanitizedCommand}`;
       shellProgram = 'powershell.exe';
-      shellArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', wrappedCmd];
+      shellArgs = [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        wrappedCmd,
+      ];
     } else {
       shellProgram = '/bin/sh';
       shellArgs = ['-c', sanitizedCommand];
@@ -875,7 +918,6 @@ function runActualProcess(command: string, signal?: AbortSignal, cwd: string = p
       terminateChildTree(child);
     }, timeoutMs);
 
-    
     if (signal?.aborted) {
       onAbort();
     }
@@ -1035,7 +1077,11 @@ export function isPotentiallyUnsafeRegex(pattern: string): boolean {
 /**
  * 5. grep_search: Search text or regex across workspace files (ignoring node_modules/.git)
  */
-export async function grepSearch(query: string, filePattern?: string, maxMatches = 50): Promise<string> {
+export async function grepSearch(
+  query: string,
+  filePattern?: string,
+  maxMatches = 50
+): Promise<string> {
   const rootDir = process.cwd();
   const matches: string[] = [];
   const matchLimit = Math.min(
@@ -1079,10 +1125,26 @@ export async function grepSearch(query: string, filePattern?: string, maxMatches
       if (entry.isDirectory()) {
         walk(fullPath);
       } else if (entry.isFile()) {
-        if (patternFilter && !patternFilter.test(relPath) && !patternFilter.test(entry.name)) continue;
+        if (patternFilter && !patternFilter.test(relPath) && !patternFilter.test(entry.name))
+          continue;
 
         const ext = path.extname(entry.name).toLowerCase();
-        if (['.png', '.jpg', '.jpeg', '.gif', '.zip', '.tar', '.gz', '.ico', '.pdf', '.exe', '.dll', '.bin'].includes(ext)) {
+        if (
+          [
+            '.png',
+            '.jpg',
+            '.jpeg',
+            '.gif',
+            '.zip',
+            '.tar',
+            '.gz',
+            '.ico',
+            '.pdf',
+            '.exe',
+            '.dll',
+            '.bin',
+          ].includes(ext)
+        ) {
           continue;
         }
 
@@ -1291,7 +1353,10 @@ function isBlockedHostname(hostname: string): boolean {
   );
 }
 
-async function validateFetchTarget(rawUrl: string, signal: AbortSignal): Promise<{ ok: true; url: URL } | { ok: false; error: string }> {
+async function validateFetchTarget(
+  rawUrl: string,
+  signal: AbortSignal
+): Promise<{ ok: true; url: URL } | { ok: false; error: string }> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -1308,56 +1373,71 @@ async function validateFetchTarget(rawUrl: string, signal: AbortSignal): Promise
 
   const hostname = url.hostname;
   if (!hostname || isBlockedHostname(hostname)) {
-    return { ok: false, error: `Blocked URL "${rawUrl}": local/internal hostnames are not allowed.` };
+    return {
+      ok: false,
+      error: `Blocked URL "${rawUrl}": local/internal hostnames are not allowed.`,
+    };
   }
 
   // Literal IP address in the URL
-  const strippedHost = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  const strippedHost =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
   if (net.isIP(strippedHost)) {
     if (isPrivateAddress(strippedHost)) {
-      return { ok: false, error: `Blocked URL "${rawUrl}": private, loopback, link-local, and reserved addresses are not allowed.` };
+      return {
+        ok: false,
+        error: `Blocked URL "${rawUrl}": private, loopback, link-local, and reserved addresses are not allowed.`,
+      };
     }
     return { ok: true, url };
   }
 
   // Resolve DNS and reject if any resolved address is non-public
   try {
-    const addresses = await new Promise<Array<{ address: string; family: number }>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        signal.removeEventListener('abort', onAbort);
-        reject(new Error('DNS lookup timed out'));
-      }, 3000);
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(new Error('Request aborted'));
-      };
-      if (signal.aborted) {
-        clearTimeout(timer);
-        reject(new Error('Request aborted'));
-        return;
-      }
-      signal.addEventListener('abort', onAbort, { once: true });
-      dns.lookup(hostname, { all: true, verbatim: true }).then(
-        (result) => {
-          clearTimeout(timer);
+    const addresses = await new Promise<Array<{ address: string; family: number }>>(
+      (resolve, reject) => {
+        const timer = setTimeout(() => {
           signal.removeEventListener('abort', onAbort);
-          resolve(result);
-        },
-        (err) => {
+          reject(new Error('DNS lookup timed out'));
+        }, 3000);
+        const onAbort = () => {
           clearTimeout(timer);
-          signal.removeEventListener('abort', onAbort);
-          reject(err);
+          reject(new Error('Request aborted'));
+        };
+        if (signal.aborted) {
+          clearTimeout(timer);
+          reject(new Error('Request aborted'));
+          return;
         }
-      );
-    });
+        signal.addEventListener('abort', onAbort, { once: true });
+        dns.lookup(hostname, { all: true, verbatim: true }).then(
+          (result) => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', onAbort);
+            resolve(result);
+          },
+          (err) => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', onAbort);
+            reject(err);
+          }
+        );
+      }
+    );
     if (!addresses || addresses.length === 0) {
       return { ok: false, error: `Failed to resolve host "${hostname}".` };
     }
     if (addresses.some((entry) => isPrivateAddress(entry.address))) {
-      return { ok: false, error: `Blocked URL "${rawUrl}": host resolves to a private, loopback, link-local, or reserved address.` };
+      return {
+        ok: false,
+        error: `Blocked URL "${rawUrl}": host resolves to a private, loopback, link-local, or reserved address.`,
+      };
     }
   } catch (err: any) {
-    return { ok: false, error: `Failed to resolve host "${hostname}": ${err.message || String(err)}` };
+    return {
+      ok: false,
+      error: `Failed to resolve host "${hostname}": ${err.message || String(err)}`,
+    };
   }
 
   return { ok: true, url };
@@ -1393,7 +1473,9 @@ async function readResponseTextCapped(res: Response, maxBytes: number): Promise<
       total += value.byteLength;
     }
   } finally {
-    try { reader.releaseLock(); } catch {}
+    try {
+      reader.releaseLock();
+    } catch {}
   }
 
   return new TextDecoder('utf-8').decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
@@ -1427,7 +1509,7 @@ export async function fetchUrl(targetUrl: string, signal?: AbortSignal): Promise
         redirect: 'manual',
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) iubcli/2.0',
-          'Accept': 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9',
+          Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9',
         },
       });
 
@@ -1499,7 +1581,7 @@ export async function webSearch(query: string): Promise<string> {
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) iubcli/2.0',
-        'Accept': 'application/json',
+        Accept: 'application/json',
       },
     });
 
@@ -1566,7 +1648,10 @@ export async function executeTool(
   const isMutatingPeerCall =
     name === 'peer_call_tool' &&
     ['write_file', 'edit_file', 'run_command'].includes(String(args?.tool || ''));
-  if (mode === 'plan' && (name === 'write_file' || name === 'edit_file' || name === 'run_command' || isMutatingPeerCall)) {
+  if (
+    mode === 'plan' &&
+    (name === 'write_file' || name === 'edit_file' || name === 'run_command' || isMutatingPeerCall)
+  ) {
     const errorMsg = `Action blocked: IUB CLI is currently in PLAN MODE. File modifications and terminal commands are disabled. Switch to BUILD mode (/build or /mode) to execute changes.`;
     renderToolCall(name, args);
     renderToolResult(name, errorMsg, true);
@@ -1612,7 +1697,9 @@ export async function executeTool(
         if (!activeMeshNode) {
           result = 'Cross-instance mesh is not active or enabled on this instance.';
         } else {
-          const peers = activeMeshNode.listPeers().filter((p) => p.nodeId !== activeMeshNode?.nodeId);
+          const peers = activeMeshNode
+            .listPeers()
+            .filter((p) => p.nodeId !== activeMeshNode?.nodeId);
           if (peers.length === 0) {
             result = `No other IUB CLI instances are currently connected on the local mesh (Port: ${activeMeshNode.port}). Current node: [${activeMeshNode.role}] (${activeMeshNode.nodeId}) at ${activeMeshNode.workspace}.`;
           } else {
@@ -1630,7 +1717,8 @@ export async function executeTool(
       }
       case 'peer_call_tool': {
         if (!activeMeshNode) {
-          result = 'Error: Cross-instance mesh is not active. Start IUB CLI with mesh enabled to call remote peer tools.';
+          result =
+            'Error: Cross-instance mesh is not active. Start IUB CLI with mesh enabled to call remote peer tools.';
           isError = true;
         } else {
           const targetPeer = args.peer;
@@ -1685,13 +1773,15 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'list_files',
-      description: 'Lists files and folders in the workspace, ignoring node_modules, .git, and build artifacts.',
+      description:
+        'Lists files and folders in the workspace, ignoring node_modules, .git, and build artifacts.',
       parameters: {
         type: 'object',
         properties: {
           dirPath: {
             type: 'string',
-            description: 'Optional relative directory path to list. Defaults to "." (current workspace).',
+            description:
+              'Optional relative directory path to list. Defaults to "." (current workspace).',
           },
         },
       },
@@ -1739,7 +1829,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'run_command',
-      description: 'Executes a single terminal command in the workspace directory. Run commands strictly ONE BY ONE sequentially. Do not batch or chain multiple heavy commands.',
+      description:
+        'Executes a single terminal command in the workspace directory. Run commands strictly ONE BY ONE sequentially. Do not batch or chain multiple heavy commands.',
       parameters: {
         type: 'object',
         properties: {
@@ -1756,7 +1847,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'grep_search',
-      description: 'Searches text or regex patterns across all files in the workspace (ignoring node_modules, .git). Returns line numbers and matches.',
+      description:
+        'Searches text or regex patterns across all files in the workspace (ignoring node_modules, .git). Returns line numbers and matches.',
       parameters: {
         type: 'object',
         properties: {
@@ -1777,7 +1869,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'find_files',
-      description: 'Finds files across workspace matching wildcard pattern (e.g., "*.json", "*config*", "src/**/*.ts").',
+      description:
+        'Finds files across workspace matching wildcard pattern (e.g., "*.json", "*config*", "src/**/*.ts").',
       parameters: {
         type: 'object',
         properties: {
@@ -1794,7 +1887,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'edit_file',
-      description: 'Surgically edits an existing file by replacing an exact, unique target code block with replacement code. Always read_file first to get the exact lines.',
+      description:
+        'Surgically edits an existing file by replacing an exact, unique target code block with replacement code. Always read_file first to get the exact lines.',
       parameters: {
         type: 'object',
         properties: {
@@ -1819,13 +1913,15 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'web_search',
-      description: 'Searches the web for technical documentation, library APIs, and error solutions using DuckDuckGo.',
+      description:
+        'Searches the web for technical documentation, library APIs, and error solutions using DuckDuckGo.',
       parameters: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'The technical search query (e.g., "nextjs 15 cookies", "tailwind v4 upgrade").',
+            description:
+              'The technical search query (e.g., "nextjs 15 cookies", "tailwind v4 upgrade").',
           },
         },
         required: ['query'],
@@ -1836,7 +1932,8 @@ export const OPENAI_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'fetch_url',
-      description: 'Fetches content or API reference from a public HTTP/HTTPS URL and returns clean readable text or JSON.',
+      description:
+        'Fetches content or API reference from a public HTTP/HTTPS URL and returns clean readable text or JSON.',
       parameters: {
         type: 'object',
         properties: {
@@ -1921,13 +2018,15 @@ export const GEMINI_TOOLS = [
     functionDeclarations: [
       {
         name: 'list_files',
-        description: 'Lists files and folders in the workspace, ignoring node_modules, .git, and build artifacts.',
+        description:
+          'Lists files and folders in the workspace, ignoring node_modules, .git, and build artifacts.',
         parameters: {
           type: Type.OBJECT,
           properties: {
             dirPath: {
               type: Type.STRING,
-              description: 'Optional relative directory path to list. Defaults to "." (current workspace).',
+              description:
+                'Optional relative directory path to list. Defaults to "." (current workspace).',
             },
           },
         },
@@ -1966,7 +2065,8 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'run_command',
-        description: 'Executes a single terminal command in the workspace directory. Run commands strictly ONE BY ONE sequentially. Do not batch or chain multiple heavy commands.',
+        description:
+          'Executes a single terminal command in the workspace directory. Run commands strictly ONE BY ONE sequentially. Do not batch or chain multiple heavy commands.',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -1980,7 +2080,8 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'grep_search',
-        description: 'Searches text or regex patterns across all files in the workspace (ignoring node_modules, .git). Returns line numbers and matches.',
+        description:
+          'Searches text or regex patterns across all files in the workspace (ignoring node_modules, .git). Returns line numbers and matches.',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -1998,7 +2099,8 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'find_files',
-        description: 'Finds files across workspace matching wildcard pattern (e.g., "*.json", "*config*", "src/**/*.ts").',
+        description:
+          'Finds files across workspace matching wildcard pattern (e.g., "*.json", "*config*", "src/**/*.ts").',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -2012,7 +2114,8 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'edit_file',
-        description: 'Surgically edits an existing file by replacing an exact, unique target code block with replacement code. Always read_file first to get the exact lines.',
+        description:
+          'Surgically edits an existing file by replacing an exact, unique target code block with replacement code. Always read_file first to get the exact lines.',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -2034,13 +2137,15 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'web_search',
-        description: 'Searches the web for technical documentation, library APIs, and error solutions using DuckDuckGo.',
+        description:
+          'Searches the web for technical documentation, library APIs, and error solutions using DuckDuckGo.',
         parameters: {
           type: Type.OBJECT,
           properties: {
             query: {
               type: Type.STRING,
-              description: 'The technical search query (e.g., "nextjs 15 cookies", "tailwind v4 upgrade").',
+              description:
+                'The technical search query (e.g., "nextjs 15 cookies", "tailwind v4 upgrade").',
             },
           },
           required: ['query'],
@@ -2048,7 +2153,8 @@ export const GEMINI_TOOLS = [
       },
       {
         name: 'fetch_url',
-        description: 'Fetches content or API reference from a public HTTP/HTTPS URL and returns clean readable text or JSON.',
+        description:
+          'Fetches content or API reference from a public HTTP/HTTPS URL and returns clean readable text or JSON.',
         parameters: {
           type: Type.OBJECT,
           properties: {
@@ -2087,7 +2193,8 @@ export const GEMINI_TOOLS = [
             },
             args: {
               type: Type.OBJECT,
-              description: 'Arguments object for the tool (e.g. {"filePath": "src/api/routes.ts"}).',
+              description:
+                'Arguments object for the tool (e.g. {"filePath": "src/api/routes.ts"}).',
             },
           },
           required: ['peer', 'tool', 'args'],

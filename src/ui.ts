@@ -122,8 +122,12 @@ function renderStackedQuotaTable(spec: QuotaTableSpec, cols: number): void {
 }
 
 function renderQuotaTable(spec: QuotaTableSpec, cols = terminalColumns()): void {
-  const widths = spec.headers.map((header, index) =>
-    Math.max(stringWidth(header), ...spec.rows.map((row) => stringWidth(row.cells[index] ?? ''))) + 2
+  const widths = spec.headers.map(
+    (header, index) =>
+      Math.max(
+        stringWidth(header),
+        ...spec.rows.map((row) => stringWidth(row.cells[index] ?? ''))
+      ) + 2
   );
   const tableWidth = widths.reduce((sum, width) => sum + width, 0) + widths.length + 1;
 
@@ -202,9 +206,7 @@ export function printBanner(
     printWordmark();
     console.log('');
     const tagline =
-      cols >= 76
-        ? 'Next-Gen Agentic Terminal Coding Agent'
-        : 'Agentic Terminal Coding Agent';
+      cols >= 76 ? 'Next-Gen Agentic Terminal Coding Agent' : 'Agentic Terminal Coding Agent';
     console.log(`  ${versionBadge} ${chalk.hex(PALETTE.blue)(tagline)} ${modeBadge}`);
   } else if (cols >= 40) {
     console.log(`  ${brand('IUB')} ${gold('CLI')}  ${shortVersionBadge} ${modeBadge}`);
@@ -232,7 +234,8 @@ export function printBanner(
     ['/help'],
   ];
   const commands =
-    commandSets.find((set) => set.join(' • ').length + 13 <= width) || commandSets[commandSets.length - 1];
+    commandSets.find((set) => set.join(' • ').length + 13 <= width) ||
+    commandSets[commandSets.length - 1];
   console.log(
     `  ${dim('Commands:')} ` +
       commands.map((command) => chalk.hex(PALETTE.gold).bold(command)).join(dim(' • '))
@@ -265,9 +268,9 @@ export function renderStatusBar(mode: 'build' | 'plan', model: string, provider?
     : chalk.yellow.bold('Architect (Read-Only)');
 
   const modelLabel = provider ? `${provider} / ${model}` : model;
-  const modelBadge = chalk.bgHex(PALETTE.navy).white.bold(
-    ` ${clip(modelLabel, Math.max(8, width - 46))} `
-  );
+  const modelBadge = chalk
+    .bgHex(PALETTE.navy)
+    .white.bold(` ${clip(modelLabel, Math.max(8, width - 46))} `);
   const cascadeBadge = chalk.bgHex('#002B5C').hex(PALETTE.blue).bold(' Auto-Cascade Active ');
 
   console.log(`\n${clip(`${modeBadge} ${modeText}  ${modelBadge}  ${cascadeBadge}`, width)}`);
@@ -325,7 +328,11 @@ export function renderCascadeNotice(fromModel: string, toModel: string, reason: 
 /**
  * Render sleek auto-exploration notice when a working model with free tokens is discovered.
  */
-export function renderModelExplorationNotice(model: string, provider: string, testedCount: number): void {
+export function renderModelExplorationNotice(
+  model: string,
+  provider: string,
+  testedCount: number
+): void {
   printNoticePanel({
     tone: 'blue',
     title:
@@ -344,7 +351,11 @@ export function renderModelExplorationNotice(model: string, provider: string, te
 /**
  * Render Never-Stop rolling rate limit cooldown banner.
  */
-export function renderRollingRateLimitNotice(model: string, seconds: number, reason?: string): void {
+export function renderRollingRateLimitNotice(
+  model: string,
+  seconds: number,
+  reason?: string
+): void {
   printNoticePanel({
     tone: 'blue',
     title:
@@ -367,9 +378,7 @@ export async function askToolConfirmation(
   summary: string
 ): Promise<'yes' | 'no' | 'all'> {
   console.log('\n' + chalk.bgHex('#FF9900').black.bold('  SAFETY CONFIRMATION '));
-  console.log(
-    `${chalk.gray('Tool:')} ${chalk.cyan.bold(toolName)}`
-  );
+  console.log(`${chalk.gray('Tool:')} ${chalk.cyan.bold(toolName)}`);
   console.log(`${chalk.gray('Details:')}\n${chalk.white(summary)}`);
 
   const choice = await interactiveSelect<'yes' | 'no' | 'all'>({
@@ -472,7 +481,11 @@ export function createSpinner(text: string): Ora {
 /**
  * Render Antigravity-style Priority Task Banner
  */
-export function renderPriorityTaskBanner(task: string, model: string, mode: 'build' | 'plan'): void {
+export function renderPriorityTaskBanner(
+  task: string,
+  model: string,
+  mode: 'build' | 'plan'
+): void {
   printNoticePanel({
     tone: 'blue',
     width: contentWidth(78),
@@ -508,7 +521,9 @@ export function renderInterruptedNotice(): void {
 /**
  * Render system diagnostic report (OpenCode /doctor style)
  */
-export function renderDoctorReport(checks: { name: string; status: 'ok' | 'warn' | 'error'; detail: string }[]): void {
+export function renderDoctorReport(
+  checks: { name: string; status: 'ok' | 'warn' | 'error'; detail: string }[]
+): void {
   const width = contentWidth(82);
   const passed = checks.filter((check) => check.status === 'ok').length;
   const warnings = checks.filter((check) => check.status === 'warn').length;
@@ -659,8 +674,14 @@ export function showHelp(): void {
 
   section('SLASH COMMANDS');
   const commands: Array<[string, string]> = [
-    ['/explore', 'Explore all models and auto-select one with active free tokens (aliases: /find-model, /scan).'],
-    ['/image', 'Paste a screenshot from the clipboard or stage an image (aliases: /screenshot, /pic).'],
+    [
+      '/explore',
+      'Explore all models and auto-select one with active free tokens (aliases: /find-model, /scan).',
+    ],
+    [
+      '/image',
+      'Paste a screenshot from the clipboard or stage an image (aliases: /screenshot, /pic).',
+    ],
     ['/task <query>', 'Push and execute a specific task first with priority.'],
     ['/urgent <query>', 'Alias for priority task dispatch (also supports "urgent: <task>").'],
     ['/mode', 'Toggle or select between BUILD mode and PLAN mode.'],
@@ -700,8 +721,14 @@ export function showHelp(): void {
 
   section('PROMPT CONTROLS');
   const controls: Array<[string, string]> = [
-    ['Screenshot', 'Run /image to paste from the clipboard, or mention @screenshot.png / drag-drop an image.'],
-    ['Paste safety', 'Bracketed paste protection is enabled. Code, JSON, and multi-line logs capture cleanly and wait for Enter.'],
+    [
+      'Screenshot',
+      'Run /image to paste from the clipboard, or mention @screenshot.png / drag-drop an image.',
+    ],
+    [
+      'Paste safety',
+      'Bracketed paste protection is enabled. Code, JSON, and multi-line logs capture cleanly and wait for Enter.',
+    ],
     ['@ Mentions', 'Type @path/to/file (for example @package.json) or @dir/ to auto-ingest.'],
     ['Web links', 'Include any https://... link to auto-fetch documentation or APIs.'],
     ['Shift + Enter', 'Insert a new line (Alt+Enter or Ctrl+J also work) for multiline writing.'],
@@ -712,12 +739,18 @@ export function showHelp(): void {
         ? 'Clear the input buffer while typing; stops the agent immediately while running. On Termux press Volume Down + E to send Escape.'
         : 'Clear the input buffer while typing; stops the agent immediately while running.',
     ],
-    ...((isTermux()
+    ...(isTermux()
       ? ([
-          ['Termux keys', 'Use the Termux extra keys row for Esc, Tab, Ctrl, and Alt. Ctrl+C still exits immediately.'],
-          ['Termux image', 'Run pkg install termux-api for clipboard text, or /image /sdcard/Pictures/... after termux-setup-storage.'],
+          [
+            'Termux keys',
+            'Use the Termux extra keys row for Esc, Tab, Ctrl, and Alt. Ctrl+C still exits immediately.',
+          ],
+          [
+            'Termux image',
+            'Run pkg install termux-api for clipboard text, or /image /sdcard/Pictures/... after termux-setup-storage.',
+          ],
         ] as Array<[string, string]>)
-      : [])),
+      : []),
   ];
   const controlWidth = 14;
   for (const [label, description] of controls) {
@@ -775,66 +808,131 @@ export function showHelp(): void {
  */
 export function showFreeApiKeyGuide(): void {
   const line = horizontalRule(contentWidth(78));
-  console.log('\n' + chalk.bgHex('#003087').white.bold(' FREE API KEYS & MODELS GUIDE ') + ' ' + chalk.dim('100% free coding tier'));
-  console.log(chalk.gray('Get free API keys with generous quotas for IUB CLI - no credit card required!\n'));
+  console.log(
+    '\n' +
+      chalk.bgHex('#003087').white.bold(' FREE API KEYS & MODELS GUIDE ') +
+      ' ' +
+      chalk.dim('100% free coding tier')
+  );
+  console.log(
+    chalk.gray('Get free API keys with generous quotas for IUB CLI - no credit card required!\n')
+  );
 
   // 1. Google Gemini
   console.log(chalk.bold.hex('#00A3FF')('1. Google Gemini (Google AI Studio) - RECOMMENDED'));
-  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://aistudio.google.com/apikey')}`);
-  console.log(`   ${chalk.gray('Steps:')} Sign in with Google -> Click "${chalk.white('Create API Key')}" -> Copy key.`);
-  console.log(`   ${chalk.gray('Best Free Model:')} ${chalk.bold.yellow('gemini-3.5-flash-lite')} (100% Free, flagship speed & 1,500 RPD)`);
-  console.log(`   ${chalk.gray('Alternative Free Models:')} ${chalk.white('gemini-3.1-flash-lite, gemma-4-31b-it, gemini-3.5-flash')}`);
-  console.log(`   ${chalk.gray('Quota:')} Free tier gives 15 Requests/min & 1,500 Requests/day for free!\n`);
+  console.log(
+    `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://aistudio.google.com/apikey')}`
+  );
+  console.log(
+    `   ${chalk.gray('Steps:')} Sign in with Google -> Click "${chalk.white('Create API Key')}" -> Copy key.`
+  );
+  console.log(
+    `   ${chalk.gray('Best Free Model:')} ${chalk.bold.yellow('gemini-3.5-flash-lite')} (100% Free, flagship speed & 1,500 RPD)`
+  );
+  console.log(
+    `   ${chalk.gray('Alternative Free Models:')} ${chalk.white('gemini-3.1-flash-lite, gemma-4-31b-it, gemini-3.5-flash')}`
+  );
+  console.log(
+    `   ${chalk.gray('Quota:')} Free tier gives 15 Requests/min & 1,500 Requests/day for free!\n`
+  );
 
   // 2. OpenRouter Free Models
   console.log(chalk.bold.hex('#00A3FF')('2. OpenRouter (Access 14+ 100% Free Frontier Models)'));
-  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://openrouter.ai/keys')}`);
-  console.log(`   ${chalk.gray('Steps:')} Sign in with GitHub/Google -> Click "${chalk.white('Create Key')}" -> Copy key.`);
+  console.log(
+    `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://openrouter.ai/keys')}`
+  );
+  console.log(
+    `   ${chalk.gray('Steps:')} Sign in with GitHub/Google -> Click "${chalk.white('Create Key')}" -> Copy key.`
+  );
   console.log(`   ${chalk.gray('Top Free Agent Models (Zero Cost):')}`);
   console.log(`     • ${chalk.yellow('openrouter/free')} (Auto Best Free Model - Zero downtime)`);
-  console.log(`     • ${chalk.yellow('particle-ai/particle-1:free')} (1 Million token context agentic coding model)`);
-  console.log(`     • ${chalk.yellow('nvidia/nemotron-3-ultra-550b-a55b:free')} (Massive 550B frontier model, 1M context)`);
-  console.log(`     • ${chalk.yellow('google/gemma-4-31b-it:free')} (Google DeepMind 31B code instruction model)`);
-  console.log(`     • ${chalk.yellow('google/gemma-4-26b-a4b-it:free')} (Google Gemma MoE coding model)`);
-  console.log(`     • ${chalk.yellow('nvidia/nemotron-3.5-lightning:free')} (1M token context ultra-fast MoE)`);
-  console.log(`     • ${chalk.yellow('baidu/ernie-5.5-flash-preview:free')} (1M token context foundation model)`);
-  console.log(`     • ${chalk.yellow('inclusionai/ling-3.2-flash:free')} (1M token context hybrid reasoning)`);
+  console.log(
+    `     • ${chalk.yellow('particle-ai/particle-1:free')} (1 Million token context agentic coding model)`
+  );
+  console.log(
+    `     • ${chalk.yellow('nvidia/nemotron-3-ultra-550b-a55b:free')} (Massive 550B frontier model, 1M context)`
+  );
+  console.log(
+    `     • ${chalk.yellow('google/gemma-4-31b-it:free')} (Google DeepMind 31B code instruction model)`
+  );
+  console.log(
+    `     • ${chalk.yellow('google/gemma-4-26b-a4b-it:free')} (Google Gemma MoE coding model)`
+  );
+  console.log(
+    `     • ${chalk.yellow('nvidia/nemotron-3.5-lightning:free')} (1M token context ultra-fast MoE)`
+  );
+  console.log(
+    `     • ${chalk.yellow('baidu/ernie-5.5-flash-preview:free')} (1M token context foundation model)`
+  );
+  console.log(
+    `     • ${chalk.yellow('inclusionai/ling-3.2-flash:free')} (1M token context hybrid reasoning)`
+  );
   console.log(`   ${chalk.gray('Quota:')} 100% Free with zero payment or credit card needed!\n`);
 
   // 3. DeepSeek Platform
-  console.log(chalk.bold.hex('#00D2FF')('3. DeepSeek Platform (5,000,000 Free Tokens - SOTA Coding)'));
-  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://platform.deepseek.com')}`);
-  console.log(`   ${chalk.gray('Steps:')} Sign up with Email/Google -> Create API Key -> 5 Million free tokens credited.`);
-  console.log(`   ${chalk.gray('In IUB CLI:')} Select "${chalk.white('Custom OpenAI-Compatible')}"`);
+  console.log(
+    chalk.bold.hex('#00D2FF')('3. DeepSeek Platform (5,000,000 Free Tokens - SOTA Coding)')
+  );
+  console.log(
+    `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://platform.deepseek.com')}`
+  );
+  console.log(
+    `   ${chalk.gray('Steps:')} Sign up with Email/Google -> Create API Key -> 5 Million free tokens credited.`
+  );
+  console.log(
+    `   ${chalk.gray('In IUB CLI:')} Select "${chalk.white('Custom OpenAI-Compatible')}"`
+  );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.deepseek.com/v1')}`);
-  console.log(`   ${chalk.gray('Models:')} ${chalk.yellow('deepseek-chat')} (V3 Coding), ${chalk.yellow('deepseek-reasoner')} (R1 Chain-of-Thought)`);
+  console.log(
+    `   ${chalk.gray('Models:')} ${chalk.yellow('deepseek-chat')} (V3 Coding), ${chalk.yellow('deepseek-reasoner')} (R1 Chain-of-Thought)`
+  );
   console.log(`   ${chalk.gray('Quota:')} 5,000,000 free tokens upon registration!\n`);
 
   // 4. Groq (Blazing Fast Inference)
   console.log(chalk.bold.hex('#00A3FF')('4. Groq Cloud (Ultra-Fast 500+ tokens/sec - Free Tier)'));
-  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://console.groq.com/keys')}`);
-  console.log(`   ${chalk.gray('Steps:')} Select "${chalk.white('Custom OpenAI-Compatible')}" in IUB CLI.`);
+  console.log(
+    `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://console.groq.com/keys')}`
+  );
+  console.log(
+    `   ${chalk.gray('Steps:')} Select "${chalk.white('Custom OpenAI-Compatible')}" in IUB CLI.`
+  );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.groq.com/openai/v1')}`);
-  console.log(`   ${chalk.gray('Free Models:')} ${chalk.yellow('deepseek-r1-distill-llama-70b')}, ${chalk.yellow('llama-3.3-70b-versatile')}, ${chalk.yellow('qwen-2.5-coder-32b')}`);
+  console.log(
+    `   ${chalk.gray('Free Models:')} ${chalk.yellow('deepseek-r1-distill-llama-70b')}, ${chalk.yellow('llama-3.3-70b-versatile')}, ${chalk.yellow('qwen-2.5-coder-32b')}`
+  );
   console.log(`   ${chalk.gray('Quota:')} 14,400 Requests per day free!\n`);
 
   // 5. Cerebras Cloud (1,800+ tokens/sec - Free Tier)
-  console.log(chalk.bold.hex('#00A3FF')('5. Cerebras Cloud (World\'s Fastest 1,800+ tokens/sec - Free Tier)'));
-  console.log(`   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://cloud.cerebras.ai')}`);
+  console.log(
+    chalk.bold.hex('#00A3FF')("5. Cerebras Cloud (World's Fastest 1,800+ tokens/sec - Free Tier)")
+  );
+  console.log(
+    `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://cloud.cerebras.ai')}`
+  );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.cerebras.ai/v1')}`);
-  console.log(`   ${chalk.gray('Free Models:')} ${chalk.yellow('llama3.3-70b')}, ${chalk.yellow('llama3.1-8b')} (128k Context)`);
+  console.log(
+    `   ${chalk.gray('Free Models:')} ${chalk.yellow('llama3.3-70b')}, ${chalk.yellow('llama3.1-8b')} (128k Context)`
+  );
   console.log(`   ${chalk.gray('Quota:')} Free tier available with ultra-low latency!\n`);
 
   // 6. Local Offline Models (Ollama)
-  console.log(chalk.bold.hex('#00A3FF')('6. Local Offline (100% Private, Free & Offline via Ollama)'));
+  console.log(
+    chalk.bold.hex('#00A3FF')('6. Local Offline (100% Private, Free & Offline via Ollama)')
+  );
   console.log(`   ${chalk.gray('Download:')} ${chalk.bold.underline.cyan('https://ollama.com')}`);
   console.log(`   ${chalk.gray('Run in Terminal:')} ${chalk.white('ollama run qwen2.5-coder')}`);
-  console.log(`   ${chalk.gray('In IUB CLI:')} Choose "${chalk.white('Custom OpenAI-Compatible')}"`);
+  console.log(
+    `   ${chalk.gray('In IUB CLI:')} Choose "${chalk.white('Custom OpenAI-Compatible')}"`
+  );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('http://localhost:11434/v1')}`);
   console.log(`   ${chalk.gray('API Key:')} Any text (e.g. ${chalk.white('ollama')})\n`);
 
   console.log(line);
-  console.log(chalk.cyan(`Tip: Use ${chalk.yellow.bold('/provider')} or ${chalk.yellow.bold('/config')} in chat to switch anytime!\n`));
+  console.log(
+    chalk.cyan(
+      `Tip: Use ${chalk.yellow.bold('/provider')} or ${chalk.yellow.bold('/config')} in chat to switch anytime!\n`
+    )
+  );
 }
 
 /**
@@ -843,13 +941,28 @@ export function showFreeApiKeyGuide(): void {
 export function showTokenLimitsGuide(): void {
   const cols = terminalColumns();
   const line = horizontalRule(contentWidth(90));
-  console.log('\n' + chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE ') + ' ' + chalk.dim('all models'));
-  console.log(chalk.gray('Exact context windows, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI.\n'));
+  console.log(
+    '\n' +
+      chalk.bgHex('#0047AB').white.bold(' COMPLETE TOKEN LIMITS & RATE LIMITS GUIDE ') +
+      ' ' +
+      chalk.dim('all models')
+  );
+  console.log(
+    chalk.gray(
+      'Exact context windows, rate limits (RPM/TPM), and daily quotas for all 83+ models in IUB CLI.\n'
+    )
+  );
   if (cols < 96) {
     if (isCompactLayout()) {
-      console.log(chalk.dim('Compact layout: quota details are shown as stacked key/value rows.\n'));
+      console.log(
+        chalk.dim('Compact layout: quota details are shown as stacked key/value rows.\n')
+      );
     } else {
-      console.log(chalk.dim('Tip: widen the terminal to 96+ columns to view the quota tables without wrapping.\n'));
+      console.log(
+        chalk.dim(
+          'Tip: widen the terminal to 96+ columns to view the quota tables without wrapping.\n'
+        )
+      );
     }
   }
 
@@ -860,7 +973,13 @@ export function showTokenLimitsGuide(): void {
       headers: ['Model', 'Context Window', 'Req / Minute', 'Tokens / Min', 'Daily Quota'],
       rows: [
         {
-          cells: ['gemini-3.5-flash-lite', '1,048,576 toks', '15 RPM', '1,000,000 TPM', '1,500 RPD'],
+          cells: [
+            'gemini-3.5-flash-lite',
+            '1,048,576 toks',
+            '15 RPM',
+            '1,000,000 TPM',
+            '1,500 RPD',
+          ],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
@@ -872,7 +991,13 @@ export function showTokenLimitsGuide(): void {
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
-          cells: ['gemini-3.1-flash-lite', '1,048,576 toks', '30 RPM', '1,000,000 TPM', '1,500 RPD'],
+          cells: [
+            'gemini-3.1-flash-lite',
+            '1,048,576 toks',
+            '30 RPM',
+            '1,000,000 TPM',
+            '1,500 RPD',
+          ],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
@@ -887,7 +1012,11 @@ export function showTokenLimitsGuide(): void {
     },
     cols
   );
-  console.log(chalk.gray('Daily resets at 00:00 UTC. Gemini 3.5 Flash Lite is the primary autonomous coding model.\n'));
+  console.log(
+    chalk.gray(
+      'Daily resets at 00:00 UTC. Gemini 3.5 Flash Lite is the primary autonomous coding model.\n'
+    )
+  );
 
   // 2. OpenRouter 100% Free Suite
   console.log(chalk.bold.hex('#00A3FF')('2. 100% Free OpenRouter Models (Zero-Plan Coding Fleet)'));
@@ -895,35 +1024,109 @@ export function showTokenLimitsGuide(): void {
     {
       headers: ['Model', 'Context Window', 'Rate Limit', 'Free Tier'],
       rows: [
-        { cells: ['openrouter/free', '200,000 toks', '20 RPM', '100% Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['particle-ai/particle-1:free', '1,048,576 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['nvidia/nemotron-3-ultra-550b:free', '1,000,000 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['google/gemma-4-31b-it:free', '262,144 toks', '20 RPM', '256K Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['google/gemma-4-26b-a4b-it:free', '262,144 toks', '20 RPM', 'MoE Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['nvidia/nemotron-3.5-lightning:free', '1,000,000 toks', '20 RPM', 'Fast 1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['nvidia/nemotron-3.5-super-vl:free', '1,000,000 toks', '20 RPM', 'Vision 1M'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['nvidia/nemotron-3-nano-omni-30b-a3b:free', '256,000 toks', '20 RPM', 'Reasoning'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['baidu/ernie-5.5-flash-preview:free', '1,024,000 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['inclusionai/ling-3.2-flash:free', '1,048,576 toks', '20 RPM', '1M Free'], paints: ['green', 'cyan', 'yellow', 'green'] },
-        { cells: ['meta-llama/llama-3.3-70b-instruct:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['qwen/qwen-2.5-coder-32b-instruct:free', '32,768 toks', '20 RPM', 'Code 32K'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['mistralai/mistral-small-24b-instruct-2501:free', '32,768 toks', '20 RPM', 'Small 32K'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['deepseek/deepseek-r1:free', '163,840 toks', '20 RPM', 'R1 Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['deepseek/deepseek-chat:free', '64,000 toks', '20 RPM', 'Chat Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['mistralai/devstral-2512:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['liquid/lfm-3-1.7b:free', '32,768 toks', '20 RPM', 'Edge Free'], paints: ['green', 'white', 'yellow', 'green'] },
-        { cells: ['recursive/flint-v1.0:free', '131,072 toks', '20 RPM', '128K Free'], paints: ['green', 'white', 'yellow', 'green'] },
+        {
+          cells: ['openrouter/free', '200,000 toks', '20 RPM', '100% Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['particle-ai/particle-1:free', '1,048,576 toks', '20 RPM', '1M Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['nvidia/nemotron-3-ultra-550b:free', '1,000,000 toks', '20 RPM', '1M Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['google/gemma-4-31b-it:free', '262,144 toks', '20 RPM', '256K Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['google/gemma-4-26b-a4b-it:free', '262,144 toks', '20 RPM', 'MoE Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['nvidia/nemotron-3.5-lightning:free', '1,000,000 toks', '20 RPM', 'Fast 1M Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['nvidia/nemotron-3.5-super-vl:free', '1,000,000 toks', '20 RPM', 'Vision 1M'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: [
+            'nvidia/nemotron-3-nano-omni-30b-a3b:free',
+            '256,000 toks',
+            '20 RPM',
+            'Reasoning',
+          ],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['baidu/ernie-5.5-flash-preview:free', '1,024,000 toks', '20 RPM', '1M Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['inclusionai/ling-3.2-flash:free', '1,048,576 toks', '20 RPM', '1M Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['meta-llama/llama-3.3-70b-instruct:free', '131,072 toks', '20 RPM', '128K Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['qwen/qwen-2.5-coder-32b-instruct:free', '32,768 toks', '20 RPM', 'Code 32K'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: [
+            'mistralai/mistral-small-24b-instruct-2501:free',
+            '32,768 toks',
+            '20 RPM',
+            'Small 32K',
+          ],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['deepseek/deepseek-r1:free', '163,840 toks', '20 RPM', 'R1 Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['deepseek/deepseek-chat:free', '64,000 toks', '20 RPM', 'Chat Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['mistralai/devstral-2512:free', '131,072 toks', '20 RPM', '128K Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['liquid/lfm-3-1.7b:free', '32,768 toks', '20 RPM', 'Edge Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
+        {
+          cells: ['recursive/flint-v1.0:free', '131,072 toks', '20 RPM', '128K Free'],
+          paints: ['green', 'white', 'yellow', 'green'],
+        },
       ],
     },
     cols
   );
-  console.log(chalk.gray('100% Free on OpenRouter with zero credit card required. Free tier rate limits reset daily.\n'));
+  console.log(
+    chalk.gray(
+      '100% Free on OpenRouter with zero credit card required. Free tier rate limits reset daily.\n'
+    )
+  );
 
   // 3. DeepSeek Platform Frontier Models
   console.log(chalk.bold.hex('#00A3FF')('3. DeepSeek Platform Models (platform.deepseek.com)'));
-  console.log(`   • ${chalk.white('deepseek-chat')} (V3/V2.5)  : ${chalk.cyan('128,000 tokens')} context | Rolling RPM | ${chalk.green('5,000,000 Free Starter Tokens')}`);
-  console.log(`   • ${chalk.white('deepseek-reasoner')} (R1)   : ${chalk.cyan('128,000 tokens')} context | Deep CoT reasoning | ${chalk.green('5,000,000 Free Starter Tokens')}`);
-  console.log(`   • ${chalk.white('deepseek-coder')}           : ${chalk.cyan('128,000 tokens')} context | Specialized coding engine | ${chalk.green('5,000,000 Free Starter Tokens')}\n`);
+  console.log(
+    `   • ${chalk.white('deepseek-chat')} (V3/V2.5)  : ${chalk.cyan('128,000 tokens')} context | Rolling RPM | ${chalk.green('5,000,000 Free Starter Tokens')}`
+  );
+  console.log(
+    `   • ${chalk.white('deepseek-reasoner')} (R1)   : ${chalk.cyan('128,000 tokens')} context | Deep CoT reasoning | ${chalk.green('5,000,000 Free Starter Tokens')}`
+  );
+  console.log(
+    `   • ${chalk.white('deepseek-coder')}           : ${chalk.cyan('128,000 tokens')} context | Specialized coding engine | ${chalk.green('5,000,000 Free Starter Tokens')}\n`
+  );
 
   // 4. Groq Cloud Ultra-Fast Free Suite
   console.log(chalk.bold.hex('#00A3FF')('4. Groq Cloud Free Tier (console.groq.com)'));
@@ -955,20 +1158,40 @@ export function showTokenLimitsGuide(): void {
     },
     cols
   );
-  console.log(chalk.gray('Groq delivers 500+ tokens/second inference with a generous 14,400 requests/day free quota!\n'));
+  console.log(
+    chalk.gray(
+      'Groq delivers 500+ tokens/second inference with a generous 14,400 requests/day free quota!\n'
+    )
+  );
 
   // 5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)
-  console.log(chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)'));
-  console.log(`   • ${chalk.white('anthropic/claude-3.5-sonnet')} : ${chalk.cyan('200,000 tokens')} context | Top-ranked coding benchmark model`);
-  console.log(`   • ${chalk.white('openai/gpt-4o')}               : ${chalk.cyan('128,000 tokens')} context | Flagship multimodal developer agent`);
-  console.log(`   • ${chalk.white('openai/o3-mini')}             : ${chalk.cyan('200,000 tokens')} context | Deep STEM & competitive reasoning`);
-  console.log(`   • ${chalk.white('mistralai/codestral-2501')}   : ${chalk.cyan('256,000 tokens')} context | Dedicated 256K software engineering model`);
-  console.log(`   • ${chalk.white('google/gemini-2.5-pro')}       : ${chalk.cyan('2,097,152 tokens')} context | Massive 2 Million token long-context frontier\n`);
+  console.log(
+    chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)')
+  );
+  console.log(
+    `   • ${chalk.white('anthropic/claude-3.5-sonnet')} : ${chalk.cyan('200,000 tokens')} context | Top-ranked coding benchmark model`
+  );
+  console.log(
+    `   • ${chalk.white('openai/gpt-4o')}               : ${chalk.cyan('128,000 tokens')} context | Flagship multimodal developer agent`
+  );
+  console.log(
+    `   • ${chalk.white('openai/o3-mini')}             : ${chalk.cyan('200,000 tokens')} context | Deep STEM & competitive reasoning`
+  );
+  console.log(
+    `   • ${chalk.white('mistralai/codestral-2501')}   : ${chalk.cyan('256,000 tokens')} context | Dedicated 256K software engineering model`
+  );
+  console.log(
+    `   • ${chalk.white('google/gemini-2.5-pro')}       : ${chalk.cyan('2,097,152 tokens')} context | Massive 2 Million token long-context frontier\n`
+  );
 
   // 6. Local Offline Models (Ollama)
   console.log(chalk.bold.hex('#00A3FF')('6. Local Offline Models (Ollama - localhost:11434)'));
-  console.log(`   • ${chalk.white('deepseek-r1')} & ${chalk.white('qwen2.5-coder')} : ${chalk.green.bold('100% UNLIMITED TOKENS, ZERO RATE LIMITS')}`);
-  console.log(`     Runs 100% private and offline on your local CPU/GPU with no internet required!\n`);
+  console.log(
+    `   • ${chalk.white('deepseek-r1')} & ${chalk.white('qwen2.5-coder')} : ${chalk.green.bold('100% UNLIMITED TOKENS, ZERO RATE LIMITS')}`
+  );
+  console.log(
+    `     Runs 100% private and offline on your local CPU/GPU with no internet required!\n`
+  );
 
   console.log(line);
   console.log(
@@ -985,7 +1208,11 @@ export function renderGitStatus(): void {
   const width = contentWidth(74);
   const border = horizontalRule(width);
   console.log('\n' + border);
-  console.log(chalk.bgHex(PALETTE.deepNavy).white.bold(' GIT REPOSITORY STATUS ') + ' ' + chalk.dim('branch · changes · commits'));
+  console.log(
+    chalk.bgHex(PALETTE.deepNavy).white.bold(' GIT REPOSITORY STATUS ') +
+      ' ' +
+      chalk.dim('branch · changes · commits')
+  );
   console.log(horizontalRule(width));
 
   try {
@@ -1015,23 +1242,26 @@ export function renderGitStatus(): void {
       }).trim();
     } catch {}
 
-    console.log(clip(`  ${chalk.gray('Current branch:')} ${chalk.cyan.bold(stripTerminalEscapes(branch) || 'detached / unknown')}`, width));
+    console.log(
+      clip(
+        `  ${chalk.gray('Current branch:')} ${chalk.cyan.bold(stripTerminalEscapes(branch) || 'detached / unknown')}`,
+        width
+      )
+    );
 
     if (status.length === 0) {
       console.log(`  ${chalk.gray('Working tree:')}   ${chalk.green('clean')}`);
     } else {
       const statusLines = status.split(/\r?\n/).filter(Boolean);
-      console.log(`  ${chalk.gray('Modified files:')} ${chalk.yellow(statusLines.length)} file(s):`);
+      console.log(
+        `  ${chalk.gray('Modified files:')} ${chalk.yellow(statusLines.length)} file(s):`
+      );
       for (const line of statusLines.slice(0, 10)) {
         const match = line.match(/^(.{2})\s+(.*)$/);
         const flag = (match ? match[1] : '?').trim();
         const file = stripTerminalEscapes(match ? match[2].trim() : line.trim());
         const coloredFlag =
-          flag === 'M'
-            ? chalk.yellow('M')
-            : flag === '??'
-              ? chalk.green('??')
-              : chalk.cyan(flag);
+          flag === 'M' ? chalk.yellow('M') : flag === '??' ? chalk.green('??') : chalk.cyan(flag);
         console.log(clip(`    ${coloredFlag} ${file}`, width));
       }
       if (statusLines.length > 10) {
@@ -1043,7 +1273,12 @@ export function renderGitStatus(): void {
       console.log(`\n  ${chalk.gray('Recent commits:')}`);
       for (const commit of log.split('\n')) {
         const [hash, ...rest] = commit.split(' ');
-        console.log(clip(`    ${chalk.yellow(stripTerminalEscapes(hash))} ${chalk.dim(stripTerminalEscapes(rest.join(' ')))}`, width));
+        console.log(
+          clip(
+            `    ${chalk.yellow(stripTerminalEscapes(hash))} ${chalk.dim(stripTerminalEscapes(rest.join(' ')))}`,
+            width
+          )
+        );
       }
     }
   } catch {
@@ -1066,7 +1301,14 @@ export function renderDirectoryTree(dirPath = '.', maxDepth = 2): void {
     return;
   }
   const resolvedRoot = confined.path;
-  console.log(clip(chalk.bgHex(PALETTE.navy).white.bold(` WORKSPACE TREE · ${stripTerminalEscapes(resolvedRoot)} `), width));
+  console.log(
+    clip(
+      chalk
+        .bgHex(PALETTE.navy)
+        .white.bold(` WORKSPACE TREE · ${stripTerminalEscapes(resolvedRoot)} `),
+      width
+    )
+  );
   console.log(horizontalRule(width));
 
   if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) {
@@ -1125,7 +1367,9 @@ export function showAbout(): void {
   if (cols >= 66) {
     printWordmark();
   } else {
-    console.log(`  ${brand('IUB')} ${chalk.hex(PALETTE.gold).bold('CLI')} ${chalk.dim(`v${getAppVersion()}`)}`);
+    console.log(
+      `  ${brand('IUB')} ${chalk.hex(PALETTE.gold).bold('CLI')} ${chalk.dim(`v${getAppVersion()}`)}`
+    );
   }
   console.log('');
 
@@ -1152,9 +1396,18 @@ export function showAbout(): void {
   console.log(`  ${chalk.bold.yellow('Core capabilities')}`);
   const bullet = (label: string, text: string) =>
     console.log(clip(`  • ${chalk.green(label)} ${chalk.gray(text)}`, width));
-  bullet('Autonomous coding:', 'Inspects, creates, surgically edits files, and runs shell commands.');
-  bullet('Workspace mesh:', 'Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.');
-  bullet('Instant abort:', 'Real-time Escape key listener halts generation and subprocesses instantly.');
+  bullet(
+    'Autonomous coding:',
+    'Inspects, creates, surgically edits files, and runs shell commands.'
+  );
+  bullet(
+    'Workspace mesh:',
+    'Cross-instance peer-to-peer WebSocket RPC across terminal workspaces.'
+  );
+  bullet(
+    'Instant abort:',
+    'Real-time Escape key listener halts generation and subprocesses instantly.'
+  );
   bullet('83+ models:', 'Google Gemini, DeepSeek, Groq, OpenRouter, and frontier models.');
   console.log(horizontalRule(width) + '\n');
 }
@@ -1168,15 +1421,7 @@ export function renderAllTokensExhaustedReport(): void {
 
   // Daily reset happens at 00:00:00 UTC
   const nextReset = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() + 1,
-      0,
-      0,
-      0,
-      0
-    )
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0)
   );
 
   const diffMs = nextReset.getTime() - now.getTime();
@@ -1197,15 +1442,21 @@ export function renderAllTokensExhaustedReport(): void {
 
   console.log('\n' + border);
   console.log(clip(chalk.bgHex('#D32F2F').white.bold(' ALL FREE MODEL TOKENS EXHAUSTED '), width));
-  console.log(chalk.yellow.bold('\n  IUB CLI has exhaustively cycled through all available free models in the CLI.'));
-  console.log(chalk.gray('  All free daily rate limits and per-minute quotas have been temporarily reached.'));
+  console.log(
+    chalk.yellow.bold(
+      '\n  IUB CLI has exhaustively cycled through all available free models in the CLI.'
+    )
+  );
+  console.log(
+    chalk.gray('  All free daily rate limits and per-minute quotas have been temporarily reached.')
+  );
   console.log(chalk.dim('─'.repeat(width)));
 
   console.log(chalk.bold.hex(PALETTE.blue)('\n  NEXT GLOBAL TOKEN QUOTA RENEWAL IN:'));
   console.log(
-    `     ${chalk.bgHex(PALETTE.navy).white.bold(
-      `  ${hours} Hours, ${minutes} Minutes, ${seconds} Seconds  `
-    )}`
+    `     ${chalk
+      .bgHex(PALETTE.navy)
+      .white.bold(`  ${hours} Hours, ${minutes} Minutes, ${seconds} Seconds  `)}`
   );
   console.log(`     ${chalk.dim('•')} Reset Time (UTC):   ${chalk.cyan.bold(utcResetStr)}`);
   console.log(
@@ -1214,28 +1465,44 @@ export function renderAllTokensExhaustedReport(): void {
 
   console.log(chalk.bold.yellow('\n  Quota Renewal Schedule by Provider:'));
   console.log(
-    clip(`  1. ${chalk.bold.white('Google Gemini Free Tier')}  : Resets ${chalk.green('1,500 Requests/day')} & ${chalk.cyan('1M TPM')} daily at 00:00 UTC`, width)
+    clip(
+      `  1. ${chalk.bold.white('Google Gemini Free Tier')}  : Resets ${chalk.green('1,500 Requests/day')} & ${chalk.cyan('1M TPM')} daily at 00:00 UTC`,
+      width
+    )
   );
   console.log(
-    clip(`  2. ${chalk.bold.white('OpenRouter Free Tier')}     : Resets daily free model rate limits at 00:00 UTC`, width)
+    clip(
+      `  2. ${chalk.bold.white('OpenRouter Free Tier')}     : Resets daily free model rate limits at 00:00 UTC`,
+      width
+    )
   );
   console.log(
-    clip(`  3. ${chalk.bold.white('Groq Cloud Free Tier')}      : Resets ${chalk.green('14,400 Requests/day')} daily at 00:00 UTC (15 RPM rolling)`, width)
+    clip(
+      `  3. ${chalk.bold.white('Groq Cloud Free Tier')}      : Resets ${chalk.green('14,400 Requests/day')} daily at 00:00 UTC (15 RPM rolling)`,
+      width
+    )
   );
   console.log(
-    clip(`  4. ${chalk.bold.white('DeepSeek Platform')}        : Rolling RPM resets every minute; daily grants refresh at 00:00 UTC`, width)
+    clip(
+      `  4. ${chalk.bold.white('DeepSeek Platform')}        : Rolling RPM resets every minute; daily grants refresh at 00:00 UTC`,
+      width
+    )
   );
   console.log(chalk.dim('─'.repeat(width)));
 
   console.log(chalk.bold.cyan('\n  WHAT YOU CAN DO RIGHT NOW (NO WAITING REQUIRED):'));
-  console.log(`  1. ${chalk.green.bold('Run Local Offline Models (UNLIMITED TOKENS, ZERO LIMITS):')}`);
+  console.log(
+    `  1. ${chalk.green.bold('Run Local Offline Models (UNLIMITED TOKENS, ZERO LIMITS):')}`
+  );
   console.log(`     Use Ollama for 100% free offline coding on your local CPU/GPU.`);
   console.log(
     `     Run: ${chalk.white('ollama run deepseek-r1')} or ${chalk.white('ollama run qwen2.5-coder')}`
   );
   console.log(`     Then type ${chalk.yellow('/local')} inside IUB CLI to switch instantly!`);
   console.log(`  2. ${chalk.green.bold('Add an API Key (OpenAI, Anthropic, DeepSeek, Groq):')}`);
-  console.log(`     Run ${chalk.yellow('/config')} or ${chalk.yellow('/provider')} to insert a key with custom quotas.`);
+  console.log(
+    `     Run ${chalk.yellow('/config')} or ${chalk.yellow('/provider')} to insert a key with custom quotas.`
+  );
   console.log(`  3. ${chalk.green.bold('Wait for Renewal:')}`);
   console.log(`     Tokens will automatically be restored in ${hours}h ${minutes}m.\n`);
   console.log(border + '\n');

@@ -87,7 +87,9 @@ async function testAll() {
   }
 
   // 9. Test sequential one-by-one command execution
-  const seqRes = await runCommand('node -e "console.log(\'step1\');" && node -e "console.log(\'step2\');"');
+  const seqRes = await runCommand(
+    'node -e "console.log(\'step1\');" && node -e "console.log(\'step2\');"'
+  );
   console.log('sequential command result:', seqRes);
   if (!seqRes.includes('step1') || !seqRes.includes('step2')) {
     throw new Error('sequential execution failed');
@@ -95,12 +97,20 @@ async function testAll() {
 
   // 10. Test executeTool in PLAN mode (should block edit_file and write_file)
   const { executeTool } = await import('../src/tools.js');
-  const planBlockRes = await executeTool('write_file', { filePath: 'temp-test/block.txt', content: 'test' }, 'plan');
+  const planBlockRes = await executeTool(
+    'write_file',
+    { filePath: 'temp-test/block.txt', content: 'test' },
+    'plan'
+  );
   console.log('planMode block result:', planBlockRes);
   if (!planBlockRes.includes('PLAN MODE')) {
     throw new Error('executeTool in PLAN mode did not block write_file');
   }
-  const planEditBlockRes = await executeTool('edit_file', { filePath: testFilePath, target: 'a', replacement: 'b' }, 'plan');
+  const planEditBlockRes = await executeTool(
+    'edit_file',
+    { filePath: testFilePath, target: 'a', replacement: 'b' },
+    'plan'
+  );
   if (!planEditBlockRes.includes('PLAN MODE')) {
     throw new Error('executeTool in PLAN mode did not block edit_file');
   }
@@ -128,7 +138,9 @@ async function testAll() {
   if (splitEscaped.length !== 2) {
     throw new Error(`splitShellCommands escaped quotes failed: ${JSON.stringify(splitEscaped)}`);
   }
-  const splitBraces = splitShellCommands('if ($true) { Write-Output 1; Write-Output 2 } && echo done');
+  const splitBraces = splitShellCommands(
+    'if ($true) { Write-Output 1; Write-Output 2 } && echo done'
+  );
   if (splitBraces.length !== 2) {
     throw new Error(`splitShellCommands brace block failed: ${JSON.stringify(splitBraces)}`);
   }
@@ -156,7 +168,9 @@ async function testAll() {
   }
 
   // 14. Test chained cd command directory tracking
-  const cdSeqRes = await runCommand('cd temp-test && node -e "console.log(require(\'path\').basename(process.cwd()))"');
+  const cdSeqRes = await runCommand(
+    'cd temp-test && node -e "console.log(require(\'path\').basename(process.cwd()))"'
+  );
   if (!cdSeqRes.includes('temp-test')) {
     throw new Error(`chained cd failed to preserve directory: ${cdSeqRes}`);
   }
@@ -223,7 +237,9 @@ async function testAll() {
 
   const insideAbsoluteRead = await readFile(path.resolve('package.json'));
   if (!insideAbsoluteRead.includes('File content of')) {
-    throw new Error(`readFile rejected a legitimate absolute path inside the workspace: ${insideAbsoluteRead}`);
+    throw new Error(
+      `readFile rejected a legitimate absolute path inside the workspace: ${insideAbsoluteRead}`
+    );
   }
 
   // 19. Symlink escape attempts must be rejected (including dangling links)
@@ -251,7 +267,9 @@ async function testAll() {
     if (!/privilege|EPERM|EACCES/i.test(String(err?.code || err?.message || ''))) {
       throw err;
     }
-    try { fs.unlinkSync(linkPath); } catch {}
+    try {
+      fs.unlinkSync(linkPath);
+    } catch {}
   }
 
   // 20. SSRF protection: loopback/private/link-local hosts must be blocked

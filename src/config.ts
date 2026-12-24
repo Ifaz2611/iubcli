@@ -93,7 +93,8 @@ export function formatProviderLabel(cfg?: Partial<IUBCLIConfig> | null): string 
   if (cfg.provider === 'custom') {
     const url = (cfg.baseURL || '').toLowerCase();
     if (url.includes('pollinations.ai')) return 'Free Zero-Key Starter AI';
-    if (url.includes('localhost') || url.includes('127.0.0.1')) return 'Local Ollama (Offline Free)';
+    if (url.includes('localhost') || url.includes('127.0.0.1'))
+      return 'Local Ollama (Offline Free)';
     if (url.includes('groq.com')) return 'Groq Cloud (Free Tier)';
     if (url.includes('deepseek.com')) return 'DeepSeek Platform';
     if (url.includes('cerebras.ai')) return 'Cerebras Cloud (Free Tier)';
@@ -127,11 +128,7 @@ export function createZeroKeyConfig(existing?: IUBCLIConfig): IUBCLIConfig {
 export function isKeylessConfig(cfg?: Partial<IUBCLIConfig> | null): boolean {
   if (!cfg || cfg.provider !== 'custom') return false;
   const url = (cfg.baseURL || '').toLowerCase();
-  return (
-    url.includes('pollinations.ai') ||
-    url.includes('localhost') ||
-    url.includes('127.0.0.1')
-  );
+  return url.includes('pollinations.ai') || url.includes('localhost') || url.includes('127.0.0.1');
 }
 
 /**
@@ -152,7 +149,10 @@ function readWorkspaceDotEnv(): Record<string, string> {
         if (!match) continue;
         const keyName = match[1].trim();
         let val = match[2].trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
           val = val.slice(1, -1).trim();
         } else {
           // Strip inline comments on unquoted values
@@ -206,7 +206,12 @@ export function sanitizeApiKeyInput(raw: string): string {
       : s;
   cleaned = stripQuotes(cleaned);
   cleaned = cleaned.replace(/^export\s+/i, '').trim();
-  cleaned = cleaned.replace(/^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|DEEPSEEK_API_KEY|OPENAI_API_KEY)\s*=\s*/i, '').trim();
+  cleaned = cleaned
+    .replace(
+      /^(GEMINI_API_KEY|GOOGLE_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|DEEPSEEK_API_KEY|OPENAI_API_KEY)\s*=\s*/i,
+      ''
+    )
+    .trim();
   cleaned = stripQuotes(cleaned);
   return cleaned;
 }
@@ -246,7 +251,12 @@ async function verifyProviderCredentials(
       clearTimeout(timer);
       if (res.ok) return { ok: true };
       const txt = await res.text();
-      if (res.status === 400 || res.status === 401 || res.status === 403 || txt.includes('API_KEY_INVALID')) {
+      if (
+        res.status === 400 ||
+        res.status === 401 ||
+        res.status === 403 ||
+        txt.includes('API_KEY_INVALID')
+      ) {
         return { ok: false, error: 'Google rejected this API key (invalid or restricted).' };
       }
       return { ok: true };
@@ -265,7 +275,12 @@ async function verifyProviderCredentials(
       return { ok: true };
     }
 
-    if (baseURL && !baseURL.includes('pollinations.ai') && !baseURL.includes('localhost') && !baseURL.includes('127.0.0.1')) {
+    if (
+      baseURL &&
+      !baseURL.includes('pollinations.ai') &&
+      !baseURL.includes('localhost') &&
+      !baseURL.includes('127.0.0.1')
+    ) {
       const modelsUrl = baseURL.replace(/\/+$/, '') + '/models';
       const res = await fetch(modelsUrl, {
         signal: controller.signal,
@@ -316,7 +331,8 @@ export function getConfig(): IUBCLIConfig | undefined {
   let cfg = configStore.get('config');
   const dotEnv = readWorkspaceDotEnv();
 
-  const envGemini = getEnvOrDotEnv('GEMINI_API_KEY', dotEnv) || getEnvOrDotEnv('GOOGLE_API_KEY', dotEnv);
+  const envGemini =
+    getEnvOrDotEnv('GEMINI_API_KEY', dotEnv) || getEnvOrDotEnv('GOOGLE_API_KEY', dotEnv);
   const envOpenRouter = getEnvOrDotEnv('OPENROUTER_API_KEY', dotEnv);
   const envGroq = getEnvOrDotEnv('GROQ_API_KEY', dotEnv);
   const envDeepSeek = getEnvOrDotEnv('DEEPSEEK_API_KEY', dotEnv);
@@ -348,7 +364,11 @@ export function getConfig(): IUBCLIConfig | undefined {
         };
       }
 
-      const primaryProvider: ProviderType = envGemini ? 'gemini' : envOpenRouter ? 'openrouter' : 'custom';
+      const primaryProvider: ProviderType = envGemini
+        ? 'gemini'
+        : envOpenRouter
+          ? 'openrouter'
+          : 'custom';
       const primary = savedProviders[primaryProvider]!;
       cfg = {
         provider: primaryProvider,
@@ -430,15 +450,15 @@ export function saveConfig(config: IUBCLIConfig): void {
     config.provider === 'custom' &&
     Boolean(
       config.baseURL &&
-        (config.baseURL.includes('pollinations.ai') ||
-          config.baseURL.includes('localhost') ||
-          config.baseURL.includes('127.0.0.1'))
+      (config.baseURL.includes('pollinations.ai') ||
+        config.baseURL.includes('localhost') ||
+        config.baseURL.includes('127.0.0.1'))
     );
   const existingCustomIsRealKey = Boolean(
     existingCustom?.apiKey &&
-      existingCustom.apiKey !== POLLINATIONS_FREE_API_KEY &&
-      existingCustom.apiKey !== 'ollama' &&
-      !existingCustom.baseURL?.includes('pollinations.ai')
+    existingCustom.apiKey !== POLLINATIONS_FREE_API_KEY &&
+    existingCustom.apiKey !== 'ollama' &&
+    !existingCustom.baseURL?.includes('pollinations.ai')
   );
   if (!(incomingIsKeylessCustom && existingCustomIsRealKey)) {
     config.savedProviders[config.provider] = {
@@ -636,7 +656,8 @@ async function selectModelForProvider(
         ];
         const pick = await interactiveSelect({
           message: 'Select Local Ollama Model:',
-          initialValue: currentModel && ollamaModels.includes(currentModel) ? currentModel : ollamaModels[0],
+          initialValue:
+            currentModel && ollamaModels.includes(currentModel) ? currentModel : ollamaModels[0],
           options: opts,
         });
         if (!pick) return null;
@@ -647,10 +668,10 @@ async function selectModelForProvider(
     const defaultCustom = lowerUrl.includes('groq.com')
       ? 'llama-3.3-70b-versatile'
       : lowerUrl.includes('deepseek.com')
-      ? 'deepseek-chat'
-      : lowerUrl.includes('localhost') || lowerUrl.includes('127.0.0.1')
-      ? 'qwen2.5-coder'
-      : currentModel || 'deepseek-chat';
+        ? 'deepseek-chat'
+        : lowerUrl.includes('localhost') || lowerUrl.includes('127.0.0.1')
+          ? 'qwen2.5-coder'
+          : currentModel || 'deepseek-chat';
 
     const customModel = await interactiveInput({
       message: 'Enter model name (e.g. llama-3.3-70b-versatile, qwen2.5-coder, deepseek-chat):',
@@ -668,7 +689,9 @@ async function selectModelForProvider(
 async function selectCustomEndpointPreset(
   existingBaseURL?: string
 ): Promise<{ label: string; baseURL: string; keyUrl?: string; defaultModel: string } | null> {
-  const endpointPick = await interactiveSelect<'groq' | 'deepseek' | 'lmstudio' | 'ollama' | 'manual'>({
+  const endpointPick = await interactiveSelect<
+    'groq' | 'deepseek' | 'lmstudio' | 'ollama' | 'manual'
+  >({
     message: 'Choose Custom OpenAI-Compatible Endpoint:',
     options: [
       {
@@ -767,14 +790,22 @@ async function promptVerifiedApiKey(options: {
   let activeBaseURL = options.baseURL;
 
   while (true) {
-    console.log(chalk.white('  Get your free API key here: ') + chalk.bold.underline.cyan(options.keyUrl));
+    console.log(
+      chalk.white('  Get your free API key here: ') + chalk.bold.underline.cyan(options.keyUrl)
+    );
     console.log(chalk.dim('  (Stored locally on your machine only • paste key & press Enter)\n'));
 
     const rawEntered = await interactiveInput({
       message: `Paste your ${PROVIDER_LABELS[activeProvider]} API Key:`,
-      placeholder: activeProvider === 'gemini' ? 'AIzaSy...' : activeProvider === 'openrouter' ? 'sk-or-v1-...' : 'gsk_... or sk-...',
+      placeholder:
+        activeProvider === 'gemini'
+          ? 'AIzaSy...'
+          : activeProvider === 'openrouter'
+            ? 'sk-or-v1-...'
+            : 'gsk_... or sk-...',
       mask: true,
-      validate: (val) => (!val || sanitizeApiKeyInput(val).length < 6 ? 'Please paste a valid API key.' : undefined),
+      validate: (val) =>
+        !val || sanitizeApiKeyInput(val).length < 6 ? 'Please paste a valid API key.' : undefined,
     });
 
     if (!rawEntered) {
@@ -810,17 +841,28 @@ async function promptVerifiedApiKey(options: {
     let modelOverride: string | undefined;
 
     if (detected === 'gemini' && activeProvider !== 'gemini') {
-      console.log(chalk.cyan('\n Detected Google Gemini API key (AIza...) — routing cleanly to Google Gemini!\n'));
+      console.log(
+        chalk.cyan(
+          '\n Detected Google Gemini API key (AIza...) — routing cleanly to Google Gemini!\n'
+        )
+      );
       activeProvider = 'gemini';
       activeBaseURL = undefined;
       modelOverride = DEFAULT_MODELS.gemini;
     } else if (detected === 'openrouter' && activeProvider !== 'openrouter') {
-      console.log(chalk.cyan('\n Detected OpenRouter API key (sk-or-...) — routing cleanly to OpenRouter!\n'));
+      console.log(
+        chalk.cyan('\n Detected OpenRouter API key (sk-or-...) — routing cleanly to OpenRouter!\n')
+      );
       activeProvider = 'openrouter';
       activeBaseURL = 'https://openrouter.ai/api/v1';
       modelOverride = DEFAULT_MODELS.openrouter;
-    } else if (detected === 'groq' && (activeProvider !== 'custom' || !activeBaseURL?.includes('groq.com'))) {
-      console.log(chalk.cyan('\n Detected Groq API key (gsk_...) — routing cleanly to Groq Cloud!\n'));
+    } else if (
+      detected === 'groq' &&
+      (activeProvider !== 'custom' || !activeBaseURL?.includes('groq.com'))
+    ) {
+      console.log(
+        chalk.cyan('\n Detected Groq API key (gsk_...) — routing cleanly to Groq Cloud!\n')
+      );
       activeProvider = 'custom';
       activeBaseURL = 'https://api.groq.com/openai/v1';
       modelOverride = 'llama-3.3-70b-versatile';
@@ -886,18 +928,24 @@ async function promptVerifiedApiKey(options: {
 export async function switchProviderInteractive(
   currentConfig: IUBCLIConfig
 ): Promise<IUBCLIConfig | null> {
-  printSetupHeader('Switch AI Provider', 'Choose a free zero-key endpoint, local Ollama, or bring your own key');
+  printSetupHeader(
+    'Switch AI Provider',
+    'Choose a free zero-key endpoint, local Ollama, or bring your own key'
+  );
 
   const ollamaModels = await detectLocalOllamaModels(600);
-  const choice = await interactiveSelect<'zero_key' | 'gemini' | 'ollama' | 'openrouter' | 'custom'>({
+  const choice = await interactiveSelect<
+    'zero_key' | 'gemini' | 'ollama' | 'openrouter' | 'custom'
+  >({
     message: 'Choose provider to switch to:',
     initialValue:
       currentConfig.provider === 'custom' && currentConfig.baseURL?.includes('pollinations.ai')
         ? 'zero_key'
         : currentConfig.provider === 'custom' &&
-          (currentConfig.baseURL?.includes('localhost') || currentConfig.baseURL?.includes('127.0.0.1'))
-        ? 'ollama'
-        : currentConfig.provider,
+            (currentConfig.baseURL?.includes('localhost') ||
+              currentConfig.baseURL?.includes('127.0.0.1'))
+          ? 'ollama'
+          : currentConfig.provider,
     options: [
       {
         value: 'zero_key',
@@ -940,8 +988,7 @@ export async function switchProviderInteractive(
     return zeroCfg;
   }
 
-  let provider: ProviderType =
-    choice === 'ollama' || choice === 'custom' ? 'custom' : choice;
+  let provider: ProviderType = choice === 'ollama' || choice === 'custom' ? 'custom' : choice;
   let apiKey = '';
   let model = '';
   let baseURL: string | undefined =
@@ -958,7 +1005,9 @@ export async function switchProviderInteractive(
     const savedIsZeroOrLocal =
       provider === 'custom' &&
       saved?.baseURL &&
-      (saved.baseURL.includes('pollinations.ai') || saved.baseURL.includes('localhost') || saved.baseURL.includes('127.0.0.1'));
+      (saved.baseURL.includes('pollinations.ai') ||
+        saved.baseURL.includes('localhost') ||
+        saved.baseURL.includes('127.0.0.1'));
 
     if (saved && saved.apiKey && !savedIsZeroOrLocal) {
       const useSaved = await interactiveSelect({
@@ -1016,7 +1065,11 @@ export async function switchProviderInteractive(
           if (verified.modelOverride) model = verified.modelOverride;
         }
         if (!model) {
-          const newModel = await selectModelForProvider(provider, saved.model || DEFAULT_MODELS[provider], baseURL);
+          const newModel = await selectModelForProvider(
+            provider,
+            saved.model || DEFAULT_MODELS[provider],
+            baseURL
+          );
           if (!newModel) return null;
           model = newModel;
         }
@@ -1100,7 +1153,11 @@ export async function promptConfig(
   const existingConfig = getConfig() || fallbackConfig;
   const ollamaModels = await detectLocalOllamaModels(600);
 
-  const options: { value: 'free_starter' | 'gemini' | 'ollama' | 'openrouter' | 'custom'; label: string; hint: string }[] = [
+  const options: {
+    value: 'free_starter' | 'gemini' | 'ollama' | 'openrouter' | 'custom';
+    label: string;
+    hint: string;
+  }[] = [
     ...(ollamaModels.length > 0
       ? [
           {
@@ -1145,16 +1202,17 @@ export async function promptConfig(
     ollamaModels.length > 0 && isFirstTime
       ? 'ollama'
       : existingConfig?.provider === 'openrouter'
-      ? 'openrouter'
-      : existingConfig?.provider === 'gemini'
-      ? 'gemini'
-      : existingConfig?.baseURL?.includes('pollinations.ai')
-      ? 'free_starter'
-      : existingConfig?.baseURL?.includes('localhost') || existingConfig?.baseURL?.includes('127.0.0.1')
-      ? 'ollama'
-      : existingConfig?.provider === 'custom'
-      ? 'custom'
-      : 'free_starter';
+        ? 'openrouter'
+        : existingConfig?.provider === 'gemini'
+          ? 'gemini'
+          : existingConfig?.baseURL?.includes('pollinations.ai')
+            ? 'free_starter'
+            : existingConfig?.baseURL?.includes('localhost') ||
+                existingConfig?.baseURL?.includes('127.0.0.1')
+              ? 'ollama'
+              : existingConfig?.provider === 'custom'
+                ? 'custom'
+                : 'free_starter';
 
   const choice = await interactiveSelect({
     message: 'Select how you want to run IUB CLI:',
@@ -1215,7 +1273,8 @@ export async function promptConfig(
   let provider: ProviderType = choice === 'custom' ? 'custom' : choice;
   const savedForProvider = existingConfig?.savedProviders?.[provider];
   let resolvedApiKey = '';
-  let baseURL: string | undefined = provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : undefined;
+  let baseURL: string | undefined =
+    provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : undefined;
   let defaultModelHint =
     existingConfig?.provider === provider
       ? existingConfig.model
@@ -1247,7 +1306,9 @@ export async function promptConfig(
   }
 
   if (!resolvedApiKey && provider === 'custom') {
-    const preset = await selectCustomEndpointPreset(savedForProvider?.baseURL || existingConfig?.baseURL);
+    const preset = await selectCustomEndpointPreset(
+      savedForProvider?.baseURL || existingConfig?.baseURL
+    );
     if (!preset) {
       if (isFirstTime) {
         console.log(chalk.yellow('Setup cancelled.\n'));

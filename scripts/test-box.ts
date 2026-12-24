@@ -30,9 +30,25 @@ for (const width of testWidths) {
 
       const top = renderTopBorder(width, isBuild, model, borderColor);
       const contentEmpty = renderContentLine(width, '', true, isBuild, borderColor);
-      const contentTyping = renderContentLine(width, 'Create a simple Python calculator', true, isBuild, borderColor);
-      const contentLong = renderContentLine(width, 'A very long prompt that exceeds normal width by containing lots of words and arguments to test truncation', true, isBuild, borderColor);
-      const hint = renderHintLine(width, '· Shift+Enter: newline • /help for commands • ↑/↓: history', borderColor);
+      const contentTyping = renderContentLine(
+        width,
+        'Create a simple Python calculator',
+        true,
+        isBuild,
+        borderColor
+      );
+      const contentLong = renderContentLine(
+        width,
+        'A very long prompt that exceeds normal width by containing lots of words and arguments to test truncation',
+        true,
+        isBuild,
+        borderColor
+      );
+      const hint = renderHintLine(
+        width,
+        '· Shift+Enter: newline • /help for commands • ↑/↓: history',
+        borderColor
+      );
       const bottom = renderBottomBorder(width, borderColor);
 
       const topW = stringWidth(top);
@@ -54,7 +70,7 @@ for (const width of testWidths) {
       } else {
         console.error(
           `FAIL at width ${width}, model ${model}, mode ${mode}: ` +
-          `top=${topW}, empty=${contentEmptyW}, typing=${contentTypingW}, long=${contentLongW}, hint=${hintW}, bottom=${bottomW}`
+            `top=${topW}, empty=${contentEmptyW}, typing=${contentTypingW}, long=${contentLongW}, hint=${hintW}, bottom=${bottomW}`
         );
         process.exit(1);
       }
@@ -66,8 +82,22 @@ console.log(`All ${passedTests}/${totalTests} box width and closure tests PASSED
 console.log('\nSample rendered box output (width 74):');
 const sampleBorderColor = chalk.hex('#00A3FF');
 console.log(renderTopBorder(74, true, 'gemini-3.5-flash-lite', sampleBorderColor));
-console.log(renderContentLine(74, 'Create a simple Python calculator in this folder', true, true, sampleBorderColor));
-console.log(renderHintLine(74, '· Shift+Enter: newline • /help for commands • ↑/↓: history', sampleBorderColor));
+console.log(
+  renderContentLine(
+    74,
+    'Create a simple Python calculator in this folder',
+    true,
+    true,
+    sampleBorderColor
+  )
+);
+console.log(
+  renderHintLine(
+    74,
+    '· Shift+Enter: newline • /help for commands • ↑/↓: history',
+    sampleBorderColor
+  )
+);
 console.log(renderBottomBorder(74, sampleBorderColor));
 console.log('\nSample rendered box output (width 60, PLAN mode):');
 const planBorderColor = chalk.hex('#FFB300');

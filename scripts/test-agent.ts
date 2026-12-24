@@ -41,7 +41,9 @@ async function main(): Promise<void> {
     const before = JSON.stringify((agent as any).geminiContents);
     const next = await (agent as any).cascadeModel('gemini-3.5-flash-lite', '429 rate limit');
     const after = JSON.stringify((agent as any).geminiContents);
-    check('gemini -> gemini cascade preserves history', Boolean(next) && before === after, { next });
+    check('gemini -> gemini cascade preserves history', Boolean(next) && before === after, {
+      next,
+    });
   }
 
   // 2. Gemini -> OpenAI-compatible failover must convert (not drop) history.
@@ -56,7 +58,9 @@ async function main(): Promise<void> {
     const msgs = (agent as any).openAIMessages;
     check(
       'gemini -> openrouter cascade converts history',
-      msgs.length === 3 && msgs[1].content === 'hello from user' && msgs[2].content === 'hello from model',
+      msgs.length === 3 &&
+        msgs[1].content === 'hello from user' &&
+        msgs[2].content === 'hello from model',
       msgs
     );
   }

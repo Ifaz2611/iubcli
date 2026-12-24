@@ -60,11 +60,17 @@ function probeAbortSignal(
  * Ultra-fast probe to test if a candidate model has active free tokens and returns 200 OK.
  * Stops immediately when the user presses Escape during a model exploration scan.
  */
-async function probeCandidate(candidate: FreeModelCandidate, signal?: AbortSignal): Promise<boolean> {
+async function probeCandidate(
+  candidate: FreeModelCandidate,
+  signal?: AbortSignal
+): Promise<boolean> {
   const timeoutMs = 5000;
   if (signal?.aborted) return false;
 
-  if (candidate.provider === 'custom' && candidate.baseURL?.toLowerCase().includes('pollinations.ai')) {
+  if (
+    candidate.provider === 'custom' &&
+    candidate.baseURL?.toLowerCase().includes('pollinations.ai')
+  ) {
     // Check health via /models without consuming the 1-per-45s anonymous inference cooldown
     const gate = probeAbortSignal(timeoutMs, signal);
     try {
@@ -95,7 +101,9 @@ async function probeCandidate(candidate: FreeModelCandidate, signal?: AbortSigna
           else gate.signal.addEventListener('abort', fail, { once: true });
         }),
       ]);
-      return Boolean(res && (res.text !== undefined || (res.candidates && res.candidates.length > 0)));
+      return Boolean(
+        res && (res.text !== undefined || (res.candidates && res.candidates.length > 0))
+      );
     } catch {
       return false;
     } finally {
@@ -165,7 +173,9 @@ export async function exploreAndSelectFreeModel(
 
   if (!silent) {
     process.stdout.write(
-      chalk.cyan('\nExploring all available models across providers to find active free tokens...\n')
+      chalk.cyan(
+        '\nExploring all available models across providers to find active free tokens...\n'
+      )
     );
   }
 

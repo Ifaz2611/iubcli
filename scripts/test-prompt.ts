@@ -31,7 +31,9 @@ function check(name: string, ok: boolean, detail?: unknown): void {
   if (!ok) {
     failures++;
     if (detail !== undefined) {
-      originalStdoutWrite(`        ${typeof detail === 'string' ? detail : JSON.stringify(detail)}\n`);
+      originalStdoutWrite(
+        `        ${typeof detail === 'string' ? detail : JSON.stringify(detail)}\n`
+      );
     }
   }
 }
@@ -75,10 +77,7 @@ const cases: PromptCase[] = [
   },
   {
     name: 'Bracketed paste strips terminal escape/control sequences',
-    keys: [
-      '\x1b[200~safe\x1b]52;c;ZXZpbA==\x07 text\x00\x1b[31m!\x1b[201~',
-      '\n',
-    ],
+    keys: ['\x1b[200~safe\x1b]52;c;ZXZpbA==\x07 text\x00\x1b[31m!\x1b[201~', '\n'],
     expected: 'safe text!',
   },
 ];
@@ -269,7 +268,10 @@ async function main(): Promise<void> {
     console.log = saved.consoleLog;
     check(
       'askToolConfirmation cycles setRawMode(false) -> setRawMode(true) when already raw',
-      rawTransitions.length === 2 && rawTransitions[0] === false && rawTransitions[1] === true && stdin.isRaw === true,
+      rawTransitions.length === 2 &&
+        rawTransitions[0] === false &&
+        rawTransitions[1] === true &&
+        stdin.isRaw === true,
       { rawTransitions, isRaw: stdin.isRaw }
     );
 
@@ -314,7 +316,11 @@ async function main(): Promise<void> {
   } finally {
     console.log = saved.consoleLog;
     Object.defineProperty(stdin, 'isTTY', { value: saved.stdinTTY, configurable: true });
-    Object.defineProperty(stdin, 'isRaw', { value: saved.stdinIsRaw, writable: true, configurable: true });
+    Object.defineProperty(stdin, 'isRaw', {
+      value: saved.stdinIsRaw,
+      writable: true,
+      configurable: true,
+    });
     stdin.setRawMode = saved.stdinSetRawMode;
     stdin.resume = saved.stdinResume;
     stdout.columns = saved.stdoutColumns;

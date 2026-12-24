@@ -16,10 +16,14 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx scripts/test-agent.ts && tsx scripts/test-prompt.ts && tsx scripts/test-tools.ts && tsx scripts/test-image.ts && tsx scripts/test-box.ts && tsx scripts/test-termux.ts && tsx scripts/test-mesh.ts && tsx scripts/test-abort.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "tsx scripts/test-agent.ts && tsx scripts/test-prompt.ts && tsx scripts/test-tools.ts && tsx scripts/test-image.ts && tsx scripts/test-box.ts && tsx scripts/test-termux.ts && tsx scripts/test-mesh.ts && tsx scripts/test-abort.ts",
     "start": "node ./dist/index.js",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build",
     "release:patch": "npm version patch && git push --follow-tags && npm publish",
     "release:minor": "npm version minor && git push --follow-tags && npm publish",
     "release:major": "npm version major && git push --follow-tags && npm publish"
@@ -63,11 +67,20 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.21",
+    "@babel/eslint-parser": "^7.29.20",
+    "@babel/preset-typescript": "^7.29.17",
+    "@eslint/js": "^9.39.5",
     "@types/marked-terminal": "^6.1.1",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.7"
   }
 }

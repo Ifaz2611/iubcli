@@ -1,10 +1,10 @@
 # IUB CLI — Improvement TODO
 
 ## Code Quality
-- [ ] Add ESLint + Prettier config and run them in CI (`lint` script)
-- [ ] Add a proper test framework (Vitest) instead of one-off tsx scripts; keep scripts as integration tests
-- [ ] Split `src/index.ts` (~1300 lines) into smaller modules (commands, prompt loop, escape listener)
-- [ ] Type-check scripts/ too (currently only src via tsconfig?)
+- [x] Add ESLint + Prettier config and run them in CI (`lint` script)
+- [x] Add a proper test framework (Vitest) instead of one-off tsx scripts; keep scripts as integration tests
+- [x] Split `src/index.ts` (~1300 lines) into smaller modules (commands, prompt loop, escape listener)
+- [x] Type-check scripts/ too (currently only src via tsconfig?)
 
 ## Reliability
 - [ ] Add timeout/retry/backoff logic to all API calls in `agent.ts`
@@ -26,14 +26,12 @@
 - [ ] Config file for custom slash commands / aliases
 
 ## UX
-- [ ] `/doctor` already exists — add a `/changelog` command showing recent version changes
 - [ ] Progress indicator for long-running tool calls (ora is already a dep)
 - [ ] Keyboard shortcuts help (`?` or F1) in the prompt box
 - [ ] Better empty/error states in Termux mode
 
 ## DevOps / Docs
 - [ ] Add GitHub Actions CI: typecheck + test on Node 18/20/22
-- [ ] Add a CHANGELOG.md (RELEASING.md covers process, not changes)
 - [ ] Publish a demo GIF / asciinema in README
 - [ ] Add contributing examples: how to add a new tool in `tools.ts`
 - [ ] Consider `engines` field warning vs. hard error for Node < 18

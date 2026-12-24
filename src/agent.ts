@@ -182,11 +182,26 @@ interface ChatMessage {
 }
 
 const GEMINI_FALLBACK_MAP: Record<string, string[]> = {
-  'gemini-3.5-flash-lite': ['gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemini-3.5-flash'],
-  'gemini-3.1-flash-lite': ['gemini-3.5-flash-lite', 'gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemini-3.5-flash'],
+  'gemini-3.5-flash-lite': [
+    'gemini-3.1-flash-lite',
+    'gemma-4-31b-it',
+    'gemma-4-26b-a4b-it',
+    'gemini-3.5-flash',
+  ],
+  'gemini-3.1-flash-lite': [
+    'gemini-3.5-flash-lite',
+    'gemma-4-31b-it',
+    'gemma-4-26b-a4b-it',
+    'gemini-3.5-flash',
+  ],
   'gemma-4-31b-it': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-26b-a4b-it'],
   'gemma-4-26b-a4b-it': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it'],
-  'gemini-3.5-flash': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemini-3.8-flash'],
+  'gemini-3.5-flash': [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemma-4-31b-it',
+    'gemini-3.8-flash',
+  ],
   'gemini-3.6-flash': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it'],
   'gemini-3.7-flash': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it'],
   'gemini-3.8-flash': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it'],
@@ -433,7 +448,8 @@ export class IUBAgent {
             rawContents.push({ role: 'user', parts });
           }
         } else {
-          const content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+          const content =
+            typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
           if (content) {
             rawContents.push({ role: 'user', parts: [{ text: content }] });
           }
@@ -446,7 +462,9 @@ export class IUBAgent {
         const toolCalls = (msg as any).tool_calls;
         if (Array.isArray(toolCalls) && toolCalls.length > 0) {
           const summary = toolCalls
-            .map((tc: any) => `${tc.function?.name}(${(tc.function?.arguments || '').slice(0, 200)})`)
+            .map(
+              (tc: any) => `${tc.function?.name}(${(tc.function?.arguments || '').slice(0, 200)})`
+            )
             .join(', ');
           textParts.push(`[Called tools: ${summary}]`);
         }
@@ -455,7 +473,8 @@ export class IUBAgent {
           rawContents.push({ role: 'model', parts: [{ text: combined }] });
         }
       } else if (msg.role === 'tool') {
-        const toolText = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+        const toolText =
+          typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
         if (toolText) {
           rawContents.push({
             role: 'user',
@@ -500,8 +519,12 @@ export class IUBAgent {
         for (const p of c.parts) {
           if (p.text) textParts.push(p.text);
           if (p.functionResponse) {
-            const out = p.functionResponse.response?.output ?? JSON.stringify(p.functionResponse.response || '');
-            textParts.push(`[Tool "${p.functionResponse.name}" Result]:\n${String(out).slice(0, 6000)}`);
+            const out =
+              p.functionResponse.response?.output ??
+              JSON.stringify(p.functionResponse.response || '');
+            textParts.push(
+              `[Tool "${p.functionResponse.name}" Result]:\n${String(out).slice(0, 6000)}`
+            );
           }
           if (p.inlineData) {
             imageParts.push({
@@ -515,10 +538,7 @@ export class IUBAgent {
         if (imageParts.length > 0) {
           this.openAIMessages.push({
             role: 'user',
-            content: [
-              { type: 'text', text: textParts.join('\n') },
-              ...imageParts,
-            ] as any,
+            content: [{ type: 'text', text: textParts.join('\n') }, ...imageParts] as any,
           });
         } else {
           const text = textParts.join('\n').trim();
@@ -532,8 +552,8 @@ export class IUBAgent {
             p.text
               ? p.text
               : p.functionCall
-              ? `[Called tool ${p.functionCall.name}(${JSON.stringify(p.functionCall.args || {}).slice(0, 300)})]`
-              : ''
+                ? `[Called tool ${p.functionCall.name}(${JSON.stringify(p.functionCall.args || {}).slice(0, 300)})]`
+                : ''
           )
           .filter(Boolean)
           .join('\n');
@@ -645,7 +665,9 @@ export class IUBAgent {
         customSaved?.apiKey ||
         ((this.config.provider as string) === 'custom' ? this.config.apiKey : undefined) ||
         getEnvProviderKey('custom');
-      const customBaseURL = customSaved?.baseURL || (this.config.provider === 'custom' ? this.config.baseURL : undefined);
+      const customBaseURL =
+        customSaved?.baseURL ||
+        (this.config.provider === 'custom' ? this.config.baseURL : undefined);
       if (!customKey || !customBaseURL) return null;
 
       let candidateModels: string[] = [];
@@ -663,7 +685,10 @@ export class IUBAgent {
 
       for (const targetModel of candidateModels) {
         const dedupeKey = `custom:${targetModel}`;
-        if (!this.attemptedModelsInCascade.has(dedupeKey) && !this.attemptedModelsInCascade.has(targetModel)) {
+        if (
+          !this.attemptedModelsInCascade.has(dedupeKey) &&
+          !this.attemptedModelsInCascade.has(targetModel)
+        ) {
           const prevProvider = this.config.provider;
           this.attemptedModelsInCascade.add(dedupeKey);
           this.attemptedModelsInCascade.add(targetModel);
@@ -686,7 +711,9 @@ export class IUBAgent {
       if (nextGemini) return nextGemini;
 
       this.deadProvidersInTurn.add('gemini');
-      const nextOR = switchToOpenRouter('Google Gemini unavailable/exhausted; cascading to OpenRouter Free');
+      const nextOR = switchToOpenRouter(
+        'Google Gemini unavailable/exhausted; cascading to OpenRouter Free'
+      );
       if (nextOR) return nextOR;
 
       const nextCustom = switchToCustom('Cascading to configured Custom endpoint');
@@ -694,7 +721,9 @@ export class IUBAgent {
     } else if (this.config.provider === 'openrouter') {
       // On OpenRouter auth error or daily limit, jump immediately to Gemini instead of looping 12 dead OR calls
       if (isProviderAuthOrBalanceFailure) {
-        const nextGemini = switchToGemini('OpenRouter unavailable/limit reached; cascading immediately to Google Gemini');
+        const nextGemini = switchToGemini(
+          'OpenRouter unavailable/limit reached; cascading immediately to Google Gemini'
+        );
         if (nextGemini) return nextGemini;
       }
 
@@ -702,7 +731,9 @@ export class IUBAgent {
       if (nextOR) return nextOR;
 
       this.deadProvidersInTurn.add('openrouter');
-      const nextGemini = switchToGemini('OpenRouter free models exhausted; cascading to Google Gemini');
+      const nextGemini = switchToGemini(
+        'OpenRouter free models exhausted; cascading to Google Gemini'
+      );
       if (nextGemini) return nextGemini;
 
       const nextCustom = switchToCustom('Cascading to configured Custom endpoint');
@@ -712,10 +743,14 @@ export class IUBAgent {
       if (nextCustom) return nextCustom;
 
       this.deadProvidersInTurn.add('custom');
-      const nextGemini = switchToGemini('Custom provider rate-limited/exhausted; cascading to Google Gemini');
+      const nextGemini = switchToGemini(
+        'Custom provider rate-limited/exhausted; cascading to Google Gemini'
+      );
       if (nextGemini) return nextGemini;
 
-      const nextOR = switchToOpenRouter('Custom provider rate-limited/exhausted; cascading to OpenRouter Free');
+      const nextOR = switchToOpenRouter(
+        'Custom provider rate-limited/exhausted; cascading to OpenRouter Free'
+      );
       if (nextOR) return nextOR;
     }
 
@@ -743,7 +778,11 @@ export class IUBAgent {
     if (this.neverStopAttempts < 10) {
       this.neverStopAttempts++;
       const cooldownSec = 10;
-      renderRollingRateLimitNotice(currentModel, cooldownSec, 'All free models in rolling rate limit');
+      renderRollingRateLimitNotice(
+        currentModel,
+        cooldownSec,
+        'All free models in rolling rate limit'
+      );
       for (let rem = cooldownSec; rem > 0; rem--) {
         if (signal?.aborted) return null;
         const msg = `Free rate limits active • Auto-cooling down (${rem}s) [Never-Stop Mode]... (Esc to cancel)`;
@@ -756,7 +795,13 @@ export class IUBAgent {
       this.deadProvidersInTurn.clear();
 
       const prevProviderBeforeRecovery = this.config.provider;
-      const recovered = await exploreAndSelectFreeModel(this.config, new Set(), true, false, signal);
+      const recovered = await exploreAndSelectFreeModel(
+        this.config,
+        new Set(),
+        true,
+        false,
+        signal
+      );
       if (signal?.aborted) return null;
       if (recovered) {
         this.initClients();
@@ -768,9 +813,16 @@ export class IUBAgent {
 
     // Final guaranteed fallback: Built-in Zero-Key Pollinations AI (works without any user key)
     if (signal?.aborted) return null;
-    if (this.config.baseURL !== POLLINATIONS_BASE_URL || this.config.model !== POLLINATIONS_DEFAULT_MODEL) {
+    if (
+      this.config.baseURL !== POLLINATIONS_BASE_URL ||
+      this.config.model !== POLLINATIONS_DEFAULT_MODEL
+    ) {
       const prevProviderBeforeFallback = this.config.provider;
-      renderCascadeNotice(currentModel, POLLINATIONS_DEFAULT_MODEL, 'Switching to Zero-Key Built-in Free AI');
+      renderCascadeNotice(
+        currentModel,
+        POLLINATIONS_DEFAULT_MODEL,
+        'Switching to Zero-Key Built-in Free AI'
+      );
       this.config.provider = 'custom';
       this.config.apiKey = POLLINATIONS_FREE_API_KEY;
       this.config.baseURL = POLLINATIONS_BASE_URL;
@@ -832,7 +884,10 @@ export class IUBAgent {
       const systemMsg = this.openAIMessages[0];
       let sliceStart = Math.max(1, this.openAIMessages.length - 4);
       // Never start recent slice on an orphaned 'tool' response without its preceding assistant tool_calls
-      while (sliceStart < this.openAIMessages.length && this.openAIMessages[sliceStart].role === 'tool') {
+      while (
+        sliceStart < this.openAIMessages.length &&
+        this.openAIMessages[sliceStart].role === 'tool'
+      ) {
         sliceStart++;
       }
       const recent = this.openAIMessages.slice(sliceStart);
@@ -1055,7 +1110,9 @@ export class IUBAgent {
           return await this.chatOpenAI(enrichedInput, retryOpts);
         }
       }
-      return chalk.yellow('\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.');
+      return chalk.yellow(
+        '\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.'
+      );
     }
   }
 
@@ -1155,8 +1212,11 @@ export class IUBAgent {
 
       // Candidate models: normalized requested model first, then fallback models, excluding already attempted models
       const normalizedCurrent = normalizeGeminiModel(this.config.model);
-      const fallbackList = (GEMINI_FALLBACK_MAP[this.config.model] || GEMINI_FALLBACK_MAP[normalizedCurrent] || GEMINI_CASCADE_CHAIN)
-        .map(normalizeGeminiModel);
+      const fallbackList = (
+        GEMINI_FALLBACK_MAP[this.config.model] ||
+        GEMINI_FALLBACK_MAP[normalizedCurrent] ||
+        GEMINI_CASCADE_CHAIN
+      ).map(normalizeGeminiModel);
       const rawCandidates = [normalizedCurrent, ...fallbackList];
       const modelCandidates = rawCandidates.filter(
         (m, idx, arr) => arr.indexOf(m) === idx && !this.attemptedModelsInCascade.has(m)
@@ -1253,7 +1313,11 @@ export class IUBAgent {
 
         if (lastError) {
           const errMsg = lastError?.message || String(lastError);
-          if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('403') || errMsg.includes('401')) {
+          if (
+            errMsg.includes('API_KEY_INVALID') ||
+            errMsg.includes('403') ||
+            errMsg.includes('401')
+          ) {
             break;
           }
         }
@@ -1262,9 +1326,15 @@ export class IUBAgent {
       spinner.stop();
 
       if (!response) {
-        const errMsg = lastError ? (lastError?.message || String(lastError)) : 'All Gemini candidates exhausted';
+        const errMsg = lastError
+          ? lastError?.message || String(lastError)
+          : 'All Gemini candidates exhausted';
         const retryOpts = { ...options, isCascadeRetry: true };
-        if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('403') || errMsg.includes('401')) {
+        if (
+          errMsg.includes('API_KEY_INVALID') ||
+          errMsg.includes('403') ||
+          errMsg.includes('401')
+        ) {
           const nextModel = await this.cascadeModel(
             this.config.model,
             'Gemini auth error (401/403), cascading to OpenRouter/Custom',
@@ -1354,7 +1424,15 @@ export class IUBAgent {
           const reason = candidate?.finishReason ? ` (${candidate.finishReason})` : '';
           return `Model returned an empty response${reason}.`;
         }
-        if (this.shouldNudgePassiveBuildReply(userInput, directText, toolsExecutedInChat, nudgedBuildExecution) && turnCount < maxTurns) {
+        if (
+          this.shouldNudgePassiveBuildReply(
+            userInput,
+            directText,
+            toolsExecutedInChat,
+            nudgedBuildExecution
+          ) &&
+          turnCount < maxTurns
+        ) {
           nudgedBuildExecution = true;
           this.geminiContents.push({
             role: 'user',
@@ -1570,8 +1648,8 @@ export class IUBAgent {
             const waitSec = matchSeconds
               ? Math.ceil(parseFloat(matchSeconds[1])) + 1
               : err?.headers?.['retry-after']
-              ? parseInt(err.headers['retry-after'], 10) + 1
-              : 0;
+                ? parseInt(err.headers['retry-after'], 10) + 1
+                : 0;
 
             if (waitSec > 0 && waitSec <= 20) {
               cascadeAttempts++;
@@ -1591,10 +1669,14 @@ export class IUBAgent {
           }
 
           // Handle built-in Zero-Key public endpoint cooldown cleanly without failing multi-step turns
-          const isPollinations = Boolean(this.config.baseURL?.toLowerCase().includes('pollinations.ai'));
+          const isPollinations = Boolean(
+            this.config.baseURL?.toLowerCase().includes('pollinations.ai')
+          );
           if (
             isPollinations &&
-            (err?.status === 402 || lowerErr.includes('free_limit') || lowerErr.includes('retry after'))
+            (err?.status === 402 ||
+              lowerErr.includes('free_limit') ||
+              lowerErr.includes('retry after'))
           ) {
             const hasFasterKey = Boolean(
               this.getKeyForProvider('gemini') || this.getKeyForProvider('openrouter')
@@ -1629,7 +1711,11 @@ export class IUBAgent {
             lowerErr.includes('authentication failed')
           ) {
             cascadeReason = `Auth error (401) on ${this.config.provider}`;
-          } else if (lowerErr.includes('402') || lowerErr.includes('insufficient balance') || lowerErr.includes('insufficient_quota')) {
+          } else if (
+            lowerErr.includes('402') ||
+            lowerErr.includes('insufficient balance') ||
+            lowerErr.includes('insufficient_quota')
+          ) {
             cascadeReason = `402 Insufficient Balance on ${this.config.provider}`;
           } else if (lowerErr.includes('429') || lowerErr.includes('rate limit')) {
             cascadeReason = 'Daily free token quota / Rate limit reached (429)';
@@ -1639,7 +1725,11 @@ export class IUBAgent {
 
           cascadeAttempts++;
           spinner.stop();
-          const nextModel = await this.cascadeModel(this.config.model, cascadeReason, options?.signal);
+          const nextModel = await this.cascadeModel(
+            this.config.model,
+            cascadeReason,
+            options?.signal
+          );
           if (nextModel) {
             if ((this.config.provider as string) === 'gemini') {
               return await this.chatGemini(userInput, { ...options, isCascadeRetry: true });
@@ -1649,7 +1739,11 @@ export class IUBAgent {
             continue;
           }
 
-          if (lowerErr.includes('401') || lowerErr.includes('invalid_api_key') || lowerErr.includes('user not found')) {
+          if (
+            lowerErr.includes('401') ||
+            lowerErr.includes('invalid_api_key') ||
+            lowerErr.includes('user not found')
+          ) {
             return chalk.red(
               `\nAPI Key Error: Authentication failed for ${this.config.provider}.\n` +
                 `Please run ${chalk.yellow('/provider')} or ${chalk.yellow('/config')} to configure a valid key.`
@@ -1669,7 +1763,11 @@ export class IUBAgent {
       }
 
       if (!completion) {
-        const nextModel = await this.cascadeModel(this.config.model, 'Cascade auto-recovery', options?.signal);
+        const nextModel = await this.cascadeModel(
+          this.config.model,
+          'Cascade auto-recovery',
+          options?.signal
+        );
         if (nextModel) {
           const retryOpts = { ...options, isCascadeRetry: true };
           if (this.config.provider === 'gemini') {
@@ -1722,12 +1820,21 @@ export class IUBAgent {
           emptyNudges++;
           this.openAIMessages.push({
             role: 'user',
-            content: 'Please proceed directly with your final answer or call the required tool now.',
+            content:
+              'Please proceed directly with your final answer or call the required tool now.',
           });
           continue;
         }
         const finalCandidate = message.content || reasoningText || '';
-        if (this.shouldNudgePassiveBuildReply(userInput, finalCandidate, toolsExecutedInChat, nudgedBuildExecution) && turnCount < maxTurns) {
+        if (
+          this.shouldNudgePassiveBuildReply(
+            userInput,
+            finalCandidate,
+            toolsExecutedInChat,
+            nudgedBuildExecution
+          ) &&
+          turnCount < maxTurns
+        ) {
           nudgedBuildExecution = true;
           this.openAIMessages.push({
             role: 'user',

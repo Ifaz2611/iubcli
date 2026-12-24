@@ -81,17 +81,12 @@ async function main(): Promise<void> {
 
   // 2. Abort fired while probes are in flight (after the ~500ms local Ollama
   //    detection window, which has its own short timeout).
+  //  adding the flight for the Time out senerio 
   const midScan = new AbortController();
   const config = makeConfig();
   const abortTimer = setTimeout(() => midScan.abort(), 700);
   started = Date.now();
-  const midResult = await exploreAndSelectFreeModel(
-    config,
-    new Set(),
-    true,
-    false,
-    midScan.signal
-  );
+  const midResult = await exploreAndSelectFreeModel(config, new Set(), true, false, midScan.signal);
   const midElapsed = Date.now() - started;
   clearTimeout(abortTimer);
   check(
@@ -112,8 +107,7 @@ async function main(): Promise<void> {
   clearTimeout(ingestTimer);
   check(
     'Escape aborts @-mention / URL ingestion promptly',
-    expanded.expandedPrompt.includes('https://example.invalid/slow-page') &&
-      ingestElapsed < 1000,
+    expanded.expandedPrompt.includes('https://example.invalid/slow-page') && ingestElapsed < 1000,
     { elapsedMs: ingestElapsed }
   );
 

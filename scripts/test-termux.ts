@@ -56,12 +56,17 @@ try {
   process.env.PREFIX = '/data/data/com.termux/files/usr';
   check('isTermux detects com.termux PREFIX', isTermux() === true);
 
-  check('describePlatform reports termux on Android', describePlatform() === `termux (android/${process.arch})`, describePlatform());
+  check(
+    'describePlatform reports termux on Android',
+    describePlatform() === `termux (android/${process.arch})`,
+    describePlatform()
+  );
 
   // 2. Path expansion + Termux storage fallback
   check(
     'resolveImagePath expands ~ to home directory',
-    resolveImagePath('~/storage/pictures/a.png') === path.join(os.homedir(), 'storage', 'pictures', 'a.png')
+    resolveImagePath('~/storage/pictures/a.png') ===
+      path.join(os.homedir(), 'storage', 'pictures', 'a.png')
   );
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iubcli-termux-'));
@@ -73,7 +78,11 @@ try {
     fs.writeFileSync(path.join(tmpDir, 'notes.txt'), 'ignore me');
     const past = new Date(Date.now() - 60_000);
     fs.utimesSync(older, past, past);
-    check('findLatestTermuxImage picks newest image in storage dir', findLatestTermuxImage([tmpDir]) === newer, findLatestTermuxImage([tmpDir]));
+    check(
+      'findLatestTermuxImage picks newest image in storage dir',
+      findLatestTermuxImage([tmpDir]) === newer,
+      findLatestTermuxImage([tmpDir])
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -97,24 +106,49 @@ try {
 
   // 4. Quota guide degrades to stacked rows + Termux-friendly hint
   const termuxGuide = captureLogs(() => showTokenLimitsGuide());
-  check('Termux quota guide has no box-drawing table lines', !termuxGuide.some((line) => /[┌└├]/.test(line)));
-  check('Termux quota guide uses stacked key/value rows', termuxGuide.some((line) => line.includes('▸')) && termuxGuide.some((line) => line.includes('Context Window:')));
-  check('Termux quota guide does not tell phone users to widen terminal', !termuxGuide.some((line) => /widen the terminal/i.test(line)));
+  check(
+    'Termux quota guide has no box-drawing table lines',
+    !termuxGuide.some((line) => /[┌└├]/.test(line))
+  );
+  check(
+    'Termux quota guide uses stacked key/value rows',
+    termuxGuide.some((line) => line.includes('▸')) &&
+      termuxGuide.some((line) => line.includes('Context Window:'))
+  );
+  check(
+    'Termux quota guide does not tell phone users to widen terminal',
+    !termuxGuide.some((line) => /widen the terminal/i.test(line))
+  );
 
   delete process.env.TERMUX_VERSION;
   stdout.columns = 60;
   const narrowGuide = captureLogs(() => showTokenLimitsGuide());
-  check('60-column desktop quota guide stacks tables', !narrowGuide.some((line) => /[┌└├]/.test(line)));
-  check('60-column desktop quota guide avoids widen hint in compact mode', !narrowGuide.some((line) => /widen the terminal/i.test(line)));
+  check(
+    '60-column desktop quota guide stacks tables',
+    !narrowGuide.some((line) => /[┌└├]/.test(line))
+  );
+  check(
+    '60-column desktop quota guide avoids widen hint in compact mode',
+    !narrowGuide.some((line) => /widen the terminal/i.test(line))
+  );
 
   stdout.columns = 80;
   const desktopGuide = captureLogs(() => showTokenLimitsGuide());
-  check('80-column desktop keeps the widen hint', desktopGuide.some((line) => /widen the terminal/i.test(line)));
-  check('80-column desktop collapses overflowing tables instead of wrapping', !desktopGuide.some((line) => /[┌└├]/.test(line)));
+  check(
+    '80-column desktop keeps the widen hint',
+    desktopGuide.some((line) => /widen the terminal/i.test(line))
+  );
+  check(
+    '80-column desktop collapses overflowing tables instead of wrapping',
+    !desktopGuide.some((line) => /[┌└├]/.test(line))
+  );
 
   stdout.columns = 100;
   const wideGuide = captureLogs(() => showTokenLimitsGuide());
-  check('100-column desktop renders box tables that fit', wideGuide.some((line) => line.includes('┌')));
+  check(
+    '100-column desktop renders box tables that fit',
+    wideGuide.some((line) => line.includes('┌'))
+  );
 
   // 5. Termux / rxvt / SS3 escape sequences parsed by prompt controls
   const parseChecks: Array<[string, string, unknown]> = [
@@ -126,10 +160,17 @@ try {
   ];
   for (const [name, seq, expected] of parseChecks) {
     const parsed = parseTerminalEscape(seq);
-    check(`parseTerminalEscape: ${name}`, JSON.stringify(parsed) === JSON.stringify(expected), parsed);
+    check(
+      `parseTerminalEscape: ${name}`,
+      JSON.stringify(parsed) === JSON.stringify(expected),
+      parsed
+    );
   }
   check('parseTerminalEscape buffers split CSI prefix', parseTerminalEscape('\x1b[') === null);
-  check('parseTerminalEscape buffers standalone Escape for split-sequence timeout', parseTerminalEscape('\x1b') === null);
+  check(
+    'parseTerminalEscape buffers standalone Escape for split-sequence timeout',
+    parseTerminalEscape('\x1b') === null
+  );
 } finally {
   console.log = originalLog;
   if (savedEnv.TERMUX_VERSION === undefined) delete process.env.TERMUX_VERSION;

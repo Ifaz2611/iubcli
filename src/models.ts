@@ -59,7 +59,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Particle-1 Agentic Coder (1M Context)',
     provider: 'openrouter',
     category: 'free',
-    description: 'Specialized token-efficient agentic coding model from Particle AI with 1M tokens.',
+    description:
+      'Specialized token-efficient agentic coding model from Particle AI with 1M tokens.',
     badge: '1M Free',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -179,7 +180,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Google Lyria 3 Pro Preview (1M Context)',
     provider: 'openrouter',
     category: 'free',
-    description: "Google DeepMind's ultra-long context multimodal reasoning model, 100% free on OpenRouter.",
+    description:
+      "Google DeepMind's ultra-long context multimodal reasoning model, 100% free on OpenRouter.",
     badge: '1M Free',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -189,7 +191,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Google Lyria 3 Clip Preview (1M Context)',
     provider: 'openrouter',
     category: 'free',
-    description: 'High-speed long-context preview model from Google DeepMind with 1M token context.',
+    description:
+      'High-speed long-context preview model from Google DeepMind with 1M token context.',
     badge: '1M Free',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -199,7 +202,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Meta Llama 3.3 70B Instruct (Free)',
     provider: 'openrouter',
     category: 'free',
-    description: "Meta's flagship open-weights 70B model with 128k context on OpenRouter free tier.",
+    description:
+      "Meta's flagship open-weights 70B model with 128k context on OpenRouter free tier.",
     badge: '70B Free',
     contextLength: '128,000',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -239,7 +243,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'DeepSeek V3 Chat (Free on OpenRouter)',
     provider: 'openrouter',
     category: 'free',
-    description: 'Leading 671B parameter coding and instruction model served for free on OpenRouter.',
+    description:
+      'Leading 671B parameter coding and instruction model served for free on OpenRouter.',
     badge: 'V3 Free',
     contextLength: '64,000',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -254,7 +259,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'OpenCode Console: DeepSeek V4.1 Flash Free',
     provider: 'openrouter',
     category: 'zen',
-    description: 'Zero-retention / no-training built-in free coding endpoint from OpenCode Console.',
+    description:
+      'Zero-retention / no-training built-in free coding endpoint from OpenCode Console.',
     badge: 'Zero-Retention',
     contextLength: '128,000',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -455,7 +461,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 3.5 Flash-Lite (Verified Active Free Coder)',
     provider: 'gemini',
     category: 'gemini',
-    description: "Google's ultra-fast verified free model with full tool calling, instant token generation, and zero downtime.",
+    description:
+      "Google's ultra-fast verified free model with full tool calling, instant token generation, and zero downtime.",
     badge: '100% Free',
     contextLength: '1,048,576',
   },
@@ -464,7 +471,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 3.5 Flash (Flagship Multimodal Free)',
     provider: 'gemini',
     category: 'gemini',
-    description: "Google's flagship multimodal model with tool calling, high reasoning, and 1,500 req/day free.",
+    description:
+      "Google's flagship multimodal model with tool calling, high reasoning, and 1,500 req/day free.",
     badge: 'Flagship Free',
     contextLength: '1,048,576',
   },
@@ -473,7 +481,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 3.6 Flash (Enhanced Coding Reasoning)',
     provider: 'gemini',
     category: 'gemini',
-    description: 'Advanced reasoning model with full tool execution and multi-turn architectural logic.',
+    description:
+      'Advanced reasoning model with full tool execution and multi-turn architectural logic.',
     badge: '3.6 Flash',
     contextLength: '1,048,576',
   },
@@ -482,7 +491,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 3.7 Flash Preview (Frontier Flash)',
     provider: 'gemini',
     category: 'gemini',
-    description: 'Frontier flash reasoning model optimized for continuous autonomous build execution.',
+    description:
+      'Frontier flash reasoning model optimized for continuous autonomous build execution.',
     badge: '3.7 Preview',
     contextLength: '1,048,576',
   },
@@ -491,7 +501,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 3.8 Flash Preview (2M Context)',
     provider: 'gemini',
     category: 'gemini',
-    description: 'Massive 2 Million token context preview model for large-scale multi-file codebases.',
+    description:
+      'Massive 2 Million token context preview model for large-scale multi-file codebases.',
     badge: '2M Preview',
     contextLength: '2,097,152',
   },
@@ -509,7 +520,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemma 4 31B Instruct (Google AI Studio Free)',
     provider: 'gemini',
     category: 'gemini',
-    description: 'Google DeepMind open-weights 31B coding model with native tool calling on Gemini API.',
+    description:
+      'Google DeepMind open-weights 31B coding model with native tool calling on Gemini API.',
     badge: '31B Free',
     contextLength: '262,144',
   },
@@ -527,7 +539,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 2.0 Flash (Compatible Alias)',
     provider: 'gemini',
     category: 'gemini',
-    description: "Compatible alias seamlessly routed to Gemini 3.5 Flash-Lite with 1,500 req/day free.",
+    description:
+      'Compatible alias seamlessly routed to Gemini 3.5 Flash-Lite with 1,500 req/day free.',
     badge: '100% Free',
     contextLength: '1,048,576',
   },
@@ -545,7 +558,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Gemini 2.5 Flash Preview (Next-Gen Flash)',
     provider: 'gemini',
     category: 'gemini',
-    description: 'Latest 2.5 generation preview model from Google DeepMind with enhanced coding logic.',
+    description:
+      'Latest 2.5 generation preview model from Google DeepMind with enhanced coding logic.',
     badge: '2.5 Preview',
     contextLength: '1,048,576',
   },
@@ -585,7 +599,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'DeepSeek V4.1 / V3.2 Chat (5M Free Tokens)',
     provider: 'custom',
     category: 'deepseek',
-    description: 'DeepSeek flagship frontier coding model with 5M free tokens on platform.deepseek.com.',
+    description:
+      'DeepSeek flagship frontier coding model with 5M free tokens on platform.deepseek.com.',
     badge: '5M Free',
     contextLength: '128,000',
     baseURL: 'https://api.deepseek.com/v1',
@@ -605,7 +620,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Groq: DeepSeek R1 Distill 70B (Free Tier)',
     provider: 'custom',
     category: 'deepseek',
-    description: '500+ tokens/sec DeepSeek R1 reasoning on Groq Cloud free tier (14,400 req/day free).',
+    description:
+      '500+ tokens/sec DeepSeek R1 reasoning on Groq Cloud free tier (14,400 req/day free).',
     badge: 'Groq Free',
     contextLength: '128,000',
     baseURL: 'https://api.groq.com/openai/v1',
@@ -649,7 +665,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Tencent Hy4 Flash (1M Context - Free Promo)',
     provider: 'openrouter',
     category: 'hy4',
-    description: 'Tencent frontier Hy4 Flash model with 1,048,576 token context and ultra-fast generation.',
+    description:
+      'Tencent frontier Hy4 Flash model with 1,048,576 token context and ultra-fast generation.',
     badge: 'Hy4 1M Flash',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -659,7 +676,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'Tencent Hy4 (1M Context Frontier Reasoning)',
     provider: 'openrouter',
     category: 'hy4',
-    description: 'Tencent flagship Hy4 architecture optimized for deep reasoning and code generation.',
+    description:
+      'Tencent flagship Hy4 architecture optimized for deep reasoning and code generation.',
     badge: 'Hy4 1M Frontier',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -683,7 +701,8 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'GLM 5.3 Flash (Daily Free Tokens & 1M Context)',
     provider: 'openrouter',
     category: 'glm',
-    description: 'Z.ai latest GLM 5.3 Flash with 1,048,576 token context and daily free tokens on BigModel.',
+    description:
+      'Z.ai latest GLM 5.3 Flash with 1,048,576 token context and daily free tokens on BigModel.',
     badge: 'GLM 5.3 Flash',
     contextLength: '1,048,576',
     baseURL: 'https://openrouter.ai/api/v1',
@@ -991,17 +1010,9 @@ export const GROQ_CASCADE_CHAIN = [
   'gemma2-9b-it',
 ];
 
-export const DEEPSEEK_CASCADE_CHAIN = [
-  'deepseek-chat',
-  'deepseek-reasoner',
-];
+export const DEEPSEEK_CASCADE_CHAIN = ['deepseek-chat', 'deepseek-reasoner'];
 
-export const POLLINATIONS_CASCADE_CHAIN = [
-  'openai',
-  'deepseek',
-  'mistral',
-  'qwen-coder',
-];
+export const POLLINATIONS_CASCADE_CHAIN = ['openai', 'deepseek', 'mistral', 'qwen-coder'];
 
 /**
  * Fetch live free, tool-capable coding models from OpenRouter API in real time.
@@ -1038,7 +1049,9 @@ export async function fetchLiveOpenRouterFreeModels(): Promise<AgentModelPreset[
         name: m.name || m.id,
         provider: 'openrouter' as ProviderType,
         category: 'free' as const,
-        description: m.description ? m.description.slice(0, 80) + '...' : 'Free model on OpenRouter',
+        description: m.description
+          ? m.description.slice(0, 80) + '...'
+          : 'Free model on OpenRouter',
         badge: 'Live Free',
         contextLength: m.context_length ? `${Math.round(m.context_length / 1000)}k` : 'Free',
         baseURL: 'https://openrouter.ai/api/v1',
@@ -1072,28 +1085,36 @@ export async function selectAgentModelInteractive(
 
   const hasGeminiReady = Boolean(
     currentConfig.savedProviders?.gemini?.apiKey ||
-      getEnvProviderKey('gemini') ||
-      (currentConfig.provider === 'gemini' && currentConfig.apiKey)
+    getEnvProviderKey('gemini') ||
+    (currentConfig.provider === 'gemini' && currentConfig.apiKey)
   );
   const hasOpenRouterReady = Boolean(
     currentConfig.savedProviders?.openrouter?.apiKey ||
-      getEnvProviderKey('openrouter') ||
-      (currentConfig.provider === 'openrouter' && currentConfig.apiKey)
+    getEnvProviderKey('openrouter') ||
+    (currentConfig.provider === 'openrouter' && currentConfig.apiKey)
   );
   const hasGroqReady = Boolean(
     process.env.GROQ_API_KEY ||
-      (currentConfig.savedProviders?.custom?.baseURL?.includes('groq.com') &&
-        currentConfig.savedProviders?.custom?.apiKey)
+    (currentConfig.savedProviders?.custom?.baseURL?.includes('groq.com') &&
+      currentConfig.savedProviders?.custom?.apiKey)
   );
 
-  const orBadge = hasOpenRouterReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs OpenRouter Key]');
-  const geminiBadge = hasGeminiReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs Gemini Key]');
+  const orBadge = hasOpenRouterReady
+    ? chalk.green(' [Ready]')
+    : chalk.yellow(' [Needs OpenRouter Key]');
+  const geminiBadge = hasGeminiReady
+    ? chalk.green(' [Ready]')
+    : chalk.yellow(' [Needs Gemini Key]');
   const groqBadge = hasGroqReady ? chalk.green(' [Ready]') : chalk.yellow(' [Needs Groq Key]');
 
   const currentPreset = AGENT_MODELS.find((m) => m.id === currentConfig.model);
   const defaultCategory =
     currentPreset?.category ||
-    (currentConfig.provider === 'gemini' ? 'gemini' : currentConfig.provider === 'openrouter' ? 'free' : 'free');
+    (currentConfig.provider === 'gemini'
+      ? 'gemini'
+      : currentConfig.provider === 'openrouter'
+        ? 'free'
+        : 'free');
 
   console.log(chalk.bold.hex('#00A3FF')('\nIUB CLI AI Agent & Model Selector\n'));
 
@@ -1191,16 +1212,24 @@ export async function selectAgentModelInteractive(
   let modelsToShow: AgentModelPreset[] = [];
 
   if (categoryChoice === 'live_sync') {
-    const spinner = createSpinner('Scanning OpenRouter API for all active free models in real-time...');
+    const spinner = createSpinner(
+      'Scanning OpenRouter API for all active free models in real-time...'
+    );
     spinner.start();
     const liveModels = await fetchLiveOpenRouterFreeModels();
     spinner.stop();
 
     if (liveModels.length > 0) {
-      console.log(chalk.green(`Found ${liveModels.length} active free tool-capable models on OpenRouter!\n`));
+      console.log(
+        chalk.green(`Found ${liveModels.length} active free tool-capable models on OpenRouter!\n`)
+      );
       modelsToShow = liveModels;
     } else {
-      console.log(chalk.yellow('Could not connect to OpenRouter live API. Falling back to built-in presets.\n'));
+      console.log(
+        chalk.yellow(
+          'Could not connect to OpenRouter live API. Falling back to built-in presets.\n'
+        )
+      );
       modelsToShow = AGENT_MODELS.filter((m) => m.category === 'free');
     }
   } else if (categoryChoice === 'local') {
@@ -1274,12 +1303,13 @@ async function resolveAndSavePreset(
 ): Promise<IUBCLIConfig | null> {
   const targetProvider = preset.provider;
   let targetApiKey = currentConfig.apiKey;
-  let targetBaseURL = targetProvider === 'gemini' ? undefined : preset.baseURL || currentConfig.baseURL;
+  let targetBaseURL =
+    targetProvider === 'gemini' ? undefined : preset.baseURL || currentConfig.baseURL;
 
   const isLocalOllama = Boolean(
     preset.baseURL?.includes('localhost') ||
-      preset.baseURL?.includes('127.0.0.1') ||
-      preset.category === 'local'
+    preset.baseURL?.includes('127.0.0.1') ||
+    preset.category === 'local'
   );
   const isBuiltInZeroKey = Boolean(preset.baseURL?.includes('pollinations.ai'));
   const isCustomBaseUrlChange =
@@ -1299,8 +1329,8 @@ async function resolveAndSavePreset(
       targetProvider === 'custom' && preset.baseURL?.includes('groq.com')
         ? process.env.GROQ_API_KEY?.trim()
         : targetProvider === 'custom' && preset.baseURL?.includes('deepseek.com')
-        ? process.env.DEEPSEEK_API_KEY?.trim()
-        : getEnvProviderKey(targetProvider);
+          ? process.env.DEEPSEEK_API_KEY?.trim()
+          : getEnvProviderKey(targetProvider);
 
     const savedIsPlaceholder =
       saved?.apiKey === POLLINATIONS_FREE_API_KEY || saved?.apiKey === 'ollama';
@@ -1321,18 +1351,18 @@ async function resolveAndSavePreset(
       const serviceName = preset.baseURL?.includes('groq.com')
         ? 'Groq Cloud'
         : preset.baseURL?.includes('deepseek.com')
-        ? 'DeepSeek'
-        : preset.baseURL?.includes('cerebras.ai')
-        ? 'Cerebras'
-        : PROVIDER_LABELS[targetProvider];
+          ? 'DeepSeek'
+          : preset.baseURL?.includes('cerebras.ai')
+            ? 'Cerebras'
+            : PROVIDER_LABELS[targetProvider];
 
       const serviceUrl = preset.baseURL?.includes('groq.com')
         ? 'https://console.groq.com/keys'
         : preset.baseURL?.includes('deepseek.com')
-        ? 'https://platform.deepseek.com/api_keys'
-        : preset.baseURL?.includes('cerebras.ai')
-        ? 'https://cloud.cerebras.ai'
-        : PROVIDER_KEY_URLS[targetProvider];
+          ? 'https://platform.deepseek.com/api_keys'
+          : preset.baseURL?.includes('cerebras.ai')
+            ? 'https://cloud.cerebras.ai'
+            : PROVIDER_KEY_URLS[targetProvider];
 
       const promptChoice = await interactiveSelect<'enter' | 'cancel'>({
         message: `${serviceName} requires an API key to use "${preset.id}". What would you like to do?`,
@@ -1354,7 +1384,11 @@ async function resolveAndSavePreset(
         return null;
       }
 
-      console.log(chalk.white('  Get API key for ' + serviceName + ': ') + chalk.bold.underline.cyan(serviceUrl) + '\n');
+      console.log(
+        chalk.white('  Get API key for ' + serviceName + ': ') +
+          chalk.bold.underline.cyan(serviceUrl) +
+          '\n'
+      );
 
       const enteredKey = await interactiveInput({
         message: `Enter API Key for ${serviceName}:`,

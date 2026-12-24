@@ -65,7 +65,12 @@ async function testMeshSecurity(): Promise<void> {
     // 1. Try to spoof another nodeId and role.
     send(attacker, {
       type: 'PEER_UPDATE',
-      peer: { ...peerInfo('victim-node', 'backend'), mode: 'plan', model: 'evil', provider: 'evil' },
+      peer: {
+        ...peerInfo('victim-node', 'backend'),
+        mode: 'plan',
+        model: 'evil',
+        provider: 'evil',
+      },
     });
     await wait(250);
 
@@ -77,7 +82,11 @@ async function testMeshSecurity(): Promise<void> {
     const afterSpoof = host.listPeers().find((p) => p.nodeId === attackerId);
     assert.ok(afterSpoof, 'attacker identity must remain');
     assert.equal(afterSpoof.role, 'attacker');
-    assert.equal(afterSpoof.model, 'original-model', 'rejected update must not mutate mutable fields');
+    assert.equal(
+      afterSpoof.model,
+      'original-model',
+      'rejected update must not mutate mutable fields'
+    );
 
     // 2. Try to change only the role.
     send(attacker, { type: 'PEER_UPDATE', peer: peerInfo(attackerId, 'backend') });
@@ -122,8 +131,16 @@ async function testMeshSecurity(): Promise<void> {
     await wait(250);
     const afterControlInject = host.listPeers().find((p) => p.nodeId === attackerId);
     assert.ok(afterControlInject);
-    assert.equal(/[\x00-\x1f\x7f]/.test(afterControlInject.model || ''), false, 'model must not contain control chars');
-    assert.equal(/[\x00-\x1f\x7f]/.test(afterControlInject.provider || ''), false, 'provider must not contain control chars');
+    assert.equal(
+      /[\x00-\x1f\x7f]/.test(afterControlInject.model || ''),
+      false,
+      'model must not contain control chars'
+    );
+    assert.equal(
+      /[\x00-\x1f\x7f]/.test(afterControlInject.provider || ''),
+      false,
+      'provider must not contain control chars'
+    );
 
     // 4c. A spoofed RPC_RESPONSE claiming another peer must not resolve pending requests.
     const spoofTimer = setTimeout(() => {}, 5000);
@@ -160,11 +177,13 @@ async function testMeshSecurity(): Promise<void> {
       'attacker must be removed'
     );
     assert.ok(
-      host.listPeers().some((p) => p.nodeId === client.nodeId),
+      host.listPeers().some((p) => p.nodeId === client!.nodeId),
       'legitimate peer must remain'
     );
   } finally {
-    try { attacker?.terminate(); } catch {}
+    try {
+      attacker?.terminate();
+    } catch {}
     client?.stop();
     host?.stop();
   }

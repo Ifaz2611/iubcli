@@ -3,7 +3,12 @@ import path from 'node:path';
 import chalk from 'chalk';
 import Conf from 'conf';
 import stringWidth from 'string-width';
-import { fetchUrl, getActiveMeshNode, isSensitiveWorkspacePath, resolveWorkspacePath } from './tools.js';
+import {
+  fetchUrl,
+  getActiveMeshNode,
+  isSensitiveWorkspacePath,
+  resolveWorkspacePath,
+} from './tools.js';
 import { isImageFile, loadImagePayload, resolveImagePath, type ImagePayload } from './image.js';
 
 export interface OpenCodePromptOptions {
@@ -52,9 +57,7 @@ export function renderTopBorder(
   const modeText = isBuild ? ' BUILD ' : ' PLAN ';
   const modeWidth = stringWidth(modeText);
   const badgeFor = (text: string) =>
-    isBuild
-      ? chalk.bgHex('#00C853').black.bold(text)
-      : chalk.bgHex('#FFB300').black.bold(text);
+    isBuild ? chalk.bgHex('#00C853').black.bold(text) : chalk.bgHex('#FFB300').black.bold(text);
 
   let modelDisplay = model;
   if (modelDisplay.includes('/')) {
@@ -191,7 +194,10 @@ export function renderContentLine(
     if (cursorCol !== undefined && cursorCol < lineText.length) {
       // Keep cursor within the visible slice window
       let start = 0;
-      while (start < cursorCol && stringWidth(lineText.slice(start, cursorCol)) > textCapacity - 2) {
+      while (
+        start < cursorCol &&
+        stringWidth(lineText.slice(start, cursorCol)) > textCapacity - 2
+      ) {
         start++;
       }
       let end = lineText.length;
@@ -268,7 +274,8 @@ export function updateFixedBottomStatus(
   statusText: string,
   options?: { mode?: 'build' | 'plan'; model?: string }
 ): void {
-  if (!_dockedActive || !_dockedPromptActive || !process.stdout.rows || process.stdout.rows < 16) return;
+  if (!_dockedActive || !_dockedPromptActive || !process.stdout.rows || process.stdout.rows < 16)
+    return;
   const H = process.stdout.rows;
   const boxWidth = getSafeBoxWidth();
   const isBuildMode = (options?.mode || _dockedMode) === 'build';
@@ -336,7 +343,8 @@ function renderStickyHeaderLines(
   if (!compact) {
     const devText = `Developer: IMZ`;
     let rDevPlain = `  ${devText} (@Ifaz2611)`;
-    let devPart = chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ') + chalk.dim(' (@Ifaz2611)');
+    let devPart =
+      chalk.dim('  Developer: ') + chalk.bold.hex('#00A3FF')('IMZ') + chalk.dim(' (@Ifaz2611)');
 
     if (stringWidth(rDevPlain) > w) {
       rDevPlain = `  ${devText}`;
@@ -351,12 +359,16 @@ function renderStickyHeaderLines(
       cwd = '';
     }
     const cwdTag = cwd ? chalk.dim(` ${cwd}`) : '';
-    const rDevPadding = Math.max(0, w - stringWidth(rDevPlain) - (cwd ? stringWidth(` ${cwd}`) : 0));
+    const rDevPadding = Math.max(
+      0,
+      w - stringWidth(rDevPlain) - (cwd ? stringWidth(` ${cwd}`) : 0)
+    );
     lines.push(`${devPart}${' '.repeat(rDevPadding)}${cwdTag}`);
   }
 
   // 3. Active Provider, Model, and Mode badge
-  const modeBadge = mode === 'build' ? chalk.bold.green('BUILD Mode') : chalk.bold.yellow('PLAN Mode');
+  const modeBadge =
+    mode === 'build' ? chalk.bold.green('BUILD Mode') : chalk.bold.yellow('PLAN Mode');
   const mesh = getActiveMeshNode();
   let meshTextPlain = '';
   let meshTextFormatted = '';
@@ -380,7 +392,8 @@ function renderStickyHeaderLines(
 
   // 4. Commands Bar: /mode, /agent, /peers, /doctor, /stats, /limits, /help, /exit (Only if not compact)
   if (!compact) {
-    let cmdsPlain = '  Commands: /mode • /agent • /peers • /doctor • /stats • /limits • /help • /exit';
+    let cmdsPlain =
+      '  Commands: /mode • /agent • /peers • /doctor • /stats • /limits • /help • /exit';
     let rowCmds = `  ${chalk.dim('Commands:')} ${chalk.cyan('/mode')} ${chalk.dim('•')} ${chalk.cyan('/agent')} ${chalk.dim('•')} ${chalk.cyan('/peers')} ${chalk.dim('•')} ${chalk.cyan('/doctor')} ${chalk.dim('•')} ${chalk.cyan('/stats')} ${chalk.dim('•')} ${chalk.cyan('/limits')} ${chalk.dim('•')} ${chalk.cyan('/help')} ${chalk.dim('•')} ${chalk.cyan('/exit')}`;
 
     if (stringWidth(cmdsPlain) > w) {
@@ -606,7 +619,8 @@ export function parseTerminalEscape(rest: string): TerminalControlAction | null 
   }
   const kittyEscMatch = rest.match(/^\x1b\[27(?:;[0-9:]+)?u/);
   if (kittyEscMatch) {
-    if (/:3(?:$|;)/.test(kittyEscMatch[0])) return { type: 'noop', length: kittyEscMatch[0].length };
+    if (/:3(?:$|;)/.test(kittyEscMatch[0]))
+      return { type: 'noop', length: kittyEscMatch[0].length };
     return { type: 'escape', length: kittyEscMatch[0].length };
   }
   const kittyTabMatch = rest.match(/^\x1b\[9(?:;1(?::(\d+))?)?u/);
@@ -743,7 +757,7 @@ function wrapHintLines(text: string, maxWidth: number): string[] {
 /**
  * 100% resilient terminal interactive selector that works across all operating systems and shells
  * (PowerShell, Windows Terminal, VS Code terminal, cmd.exe, Git Bash, macOS, Linux).
- * 
+ *
  * Direct raw data events ensure arrow keys (↑/↓), vim keys (j/k), numbers (1-9), Enter, and Esc
  * always navigate and confirm without hanging or freezing.
  */
@@ -783,7 +797,9 @@ export async function interactiveSelect<T extends string = string>(
       const maxVisible = getMaxVisible();
       const safeWidth = Math.max(16, termCols - 2);
       const lines: string[] = [];
-      lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
+      lines.push(
+        truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth)
+      );
 
       const visibleSlice = config.options.slice(scrollOffset, scrollOffset + maxVisible);
       const canScrollUp = scrollOffset > 0;
@@ -876,10 +892,7 @@ export async function interactiveSelect<T extends string = string>(
       }
       const chosen = config.options[cursor];
       process.stdout.write(
-        chalk.bold(config.message) +
-          ' ' +
-          chalk.hex('#00A3FF').bold(chosen.label) +
-          '\n\n'
+        chalk.bold(config.message) + ' ' + chalk.hex('#00A3FF').bold(chosen.label) + '\n\n'
       );
       resolve(chosen.value);
     };
@@ -1013,8 +1026,14 @@ export async function interactiveSelect<T extends string = string>(
             dirty = true;
           } else if (parsed.type === 'char') {
             const res = applyChar(parsed.char);
-            if (res === 'cancel') { cancel(); return; }
-            if (res === 'confirm') { confirm(); return; }
+            if (res === 'cancel') {
+              cancel();
+              return;
+            }
+            if (res === 'confirm') {
+              confirm();
+              return;
+            }
             if (res === 'dirty') dirty = true;
           }
 
@@ -1089,7 +1108,9 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
       const termCols = process.stdout.columns || 80;
       const safeWidth = Math.max(16, termCols - 6);
       const lines: string[] = [];
-      lines.push(truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth));
+      lines.push(
+        truncateWithAnsi(chalk.cyan.bold('◆ ') + chalk.bold.white(config.message), safeWidth)
+      );
 
       const rawDisplay = config.mask ? '•'.repeat(value.length) : value;
       let visible = rawDisplay;
@@ -1127,7 +1148,9 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
     const cleanup = () => {
       _interactiveSelectActive = false;
       _lastInteractivePromptEndMs = Date.now();
-      try { process.stdout.write('\x1b[?2004l'); } catch {}
+      try {
+        process.stdout.write('\x1b[?2004l');
+      } catch {}
       process.stdin.removeListener('data', onData);
       try {
         if (!wasRaw && process.stdin.isTTY) process.stdin.setRawMode(false);
@@ -1152,10 +1175,10 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
       }
       cleanup();
       finishClear();
-      const shownDone = config.mask ? chalk.dim('••••••••') : chalk.hex('#00A3FF').bold(value || '(empty)');
-      process.stdout.write(
-        chalk.bold(config.message) + ' ' + shownDone + '\n\n'
-      );
+      const shownDone = config.mask
+        ? chalk.dim('••••••••')
+        : chalk.hex('#00A3FF').bold(value || '(empty)');
+      process.stdout.write(chalk.bold(config.message) + ' ' + shownDone + '\n\n');
       resolve(value);
     };
 
@@ -1237,7 +1260,13 @@ export async function interactiveInput(config: InteractiveInputConfig): Promise<
         return;
       }
 
-      if (str === '\r' || str === '\n' || str === '\r\n' || str === '\x1bOM' || str === '\x1b[13~') {
+      if (
+        str === '\r' ||
+        str === '\n' ||
+        str === '\r\n' ||
+        str === '\x1bOM' ||
+        str === '\x1b[13~'
+      ) {
         confirm();
         return;
       }
@@ -1347,7 +1376,8 @@ function writeDockedBox(rows: number, cols: number, model: string, mode: 'build'
     process.stdout.write(`\x1b[${r};1H\x1b[2K${borderColor('│ ')}`);
   }
   if (hintRow) {
-    const hintLine = borderColor('│ ') + chalk.dim('· Shift+Enter: newline • /help for commands • ↑/↓: history');
+    const hintLine =
+      borderColor('│ ') + chalk.dim('· Shift+Enter: newline • /help for commands • ↑/↓: history');
     process.stdout.write(`\x1b[${hintRow};1H\x1b[2K${hintLine}`);
   }
   process.stdout.write(`\x1b[${bottomRow};1H\x1b[2K${bottomBorder}`);
@@ -1370,11 +1400,7 @@ export function activateFixedDock(
   return false;
 }
 
-export function updateDockedModel(
-  provider: string,
-  model: string,
-  mode: 'build' | 'plan'
-): void {
+export function updateDockedModel(provider: string, model: string, mode: 'build' | 'plan'): void {
   _dockedProvider = provider;
   _dockedModel = model;
   _dockedMode = mode;
@@ -1403,7 +1429,16 @@ try {
     fs.chmodSync(historyStore.path, 0o600);
   }
 } catch {}
-const defaultCommands = ['/help', '/limits', '/doctor', '/mode', '/model', '/renewal', '/about', '/stats'];
+const defaultCommands = [
+  '/help',
+  '/limits',
+  '/doctor',
+  '/mode',
+  '/model',
+  '/renewal',
+  '/about',
+  '/stats',
+];
 let savedHistory: string[] = [];
 try {
   savedHistory = historyStore.get('history') || [];
@@ -1471,14 +1506,9 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
     } catch {}
 
     const updateActiveLine = () => {
-      const displayLine = bufferLines.length > 1 ? bufferLines.join(' ↵ ') : bufferLines[cursorLine];
-      const lineStr = renderContentLine(
-        boxWidth,
-        displayLine,
-        true,
-        isBuildMode,
-        borderColor
-      );
+      const displayLine =
+        bufferLines.length > 1 ? bufferLines.join(' ↵ ') : bufferLines[cursorLine];
+      const lineStr = renderContentLine(boxWidth, displayLine, true, isBuildMode, borderColor);
       const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
       process.stdout.write(`\x1b[${contentRow};1H\x1b[2K${lineStr}`);
       if (hintRow) {
@@ -1507,7 +1537,9 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
     const cleanup = () => {
       _dockedPromptActive = false;
       if (escTimeout) clearTimeout(escTimeout);
-      try { process.stdout.write('\x1b[?2004l'); } catch {}
+      try {
+        process.stdout.write('\x1b[?2004l');
+      } catch {}
       process.stdin.removeListener('data', onData);
       try {
         if (!wasRaw && process.stdin.isTTY) process.stdin.setRawMode(false);
@@ -1657,12 +1689,7 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
       // Shift+Enter / Alt+Enter: newline inside buffer.
       // A bare LF is handled as Enter below, because several terminals send LF
       // for a normal Enter press.
-      if (
-        str === '\x1b\x0d' ||
-        str === '\x1b\r' ||
-        str === '\x1b[13;2u' ||
-        str === '\x1b[13;5u'
-      ) {
+      if (str === '\x1b\x0d' || str === '\x1b\r' || str === '\x1b[13;2u' || str === '\x1b[13;5u') {
         const cur = bufferLines[cursorLine];
         const before = cur.slice(0, cursorCol);
         const after = cur.slice(cursorCol);
@@ -1675,7 +1702,13 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
       }
 
       // Enter: submit
-      if (str === '\r' || str === '\n' || str === '\r\n' || str === '\x1bOM' || str === '\x1b[13~') {
+      if (
+        str === '\r' ||
+        str === '\n' ||
+        str === '\r\n' ||
+        str === '\x1bOM' ||
+        str === '\x1b[13~'
+      ) {
         if (bufferLines.join('\n').trim().length === 0) return;
         submit();
         return;
@@ -1701,7 +1734,8 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
       }
 
       // Arrow keys & History navigation
-      if (str === '\x1b[D' || str === '\x1bOD') { // Left
+      if (str === '\x1b[D' || str === '\x1bOD') {
+        // Left
         if (cursorCol > 0) {
           cursorCol--;
           const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
@@ -1713,7 +1747,8 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
         }
         return;
       }
-      if (str === '\x1b[C' || str === '\x1bOC') { // Right
+      if (str === '\x1b[C' || str === '\x1bOC') {
+        // Right
         if (cursorCol < bufferLines[cursorLine].length) {
           cursorCol++;
           const absCol = startCol + Math.min(cursorCol, boxWidth - 8);
@@ -1725,7 +1760,8 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
         }
         return;
       }
-      if (str === '\x1b[A' || str === '\x1bOA' || str === '\x10') { // Up / Ctrl+P (History Backward)
+      if (str === '\x1b[A' || str === '\x1bOA' || str === '\x10') {
+        // Up / Ctrl+P (History Backward)
         if (cursorLine > 0) {
           cursorLine--;
           cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
@@ -1747,7 +1783,8 @@ async function _legacyDockedPrompt(options: OpenCodePromptOptions): Promise<stri
         }
         return;
       }
-      if (str === '\x1b[B' || str === '\x1bOB' || str === '\x0e') { // Down / Ctrl+N (History Forward)
+      if (str === '\x1b[B' || str === '\x1bOB' || str === '\x0e') {
+        // Down / Ctrl+N (History Forward)
         if (cursorLine < bufferLines.length - 1) {
           cursorLine++;
           cursorCol = Math.min(cursorCol, bufferLines[cursorLine].length);
@@ -1903,8 +1940,9 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
   }
 
   return new Promise((resolve) => {
-
-    try { process.stdout.write('\x1b[?2004h'); } catch {}
+    try {
+      process.stdout.write('\x1b[?2004h');
+    } catch {}
 
     const wasRaw = enterRawStdin();
 
@@ -1963,7 +2001,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
       lines.push(renderBottomBorder(boxWidth, borderColor));
       process.stdout.write('\r\x1b[J');
       process.stdout.write(lines.join('\n'));
-      const linesUp = (lines.length - 1) - (cursorLine - startLine);
+      const linesUp = lines.length - 1 - (cursorLine - startLine);
       process.stdout.write(`\x1b[${linesUp}A\r\x1b[${getActiveCol()}G`);
     };
 
@@ -1973,7 +2011,9 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
     const cleanup = () => {
       _dockedPromptActive = false;
       if (escTimeout) clearTimeout(escTimeout);
-      try { process.stdout.write('\x1b[?2004l'); } catch {}
+      try {
+        process.stdout.write('\x1b[?2004l');
+      } catch {}
       process.stdin.removeListener('data', onData);
       try {
         if (!wasRaw && process.stdin.isTTY) process.stdin.setRawMode(false);
@@ -2164,7 +2204,10 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           if (pastedContent) handlePastedText(pastedContent);
           if (!trailing) return;
           str = trailing;
-        } else { pasteBuffer += afterStart; return; }
+        } else {
+          pasteBuffer += afterStart;
+          return;
+        }
       }
       if (inBracketedPaste) {
         if (str.includes('\x1b[201~')) {
@@ -2173,11 +2216,15 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           const trailing = str.slice(endIdx + '\x1b[201~'.length);
           pasteBuffer += beforeEnd;
           inBracketedPaste = false;
-          const full = pasteBuffer; pasteBuffer = '';
+          const full = pasteBuffer;
+          pasteBuffer = '';
           if (full) handlePastedText(full);
           if (!trailing) return;
           str = trailing;
-        } else { pasteBuffer += str; return; }
+        } else {
+          pasteBuffer += str;
+          return;
+        }
       }
 
       if (str.length > 2 && (str.includes('\n') || str.includes('\r')) && !str.includes('\x1b')) {
@@ -2188,7 +2235,8 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
           if (bufferLines.join('\n').trim().length > 0) submit();
           return;
         }
-        handlePastedText(str); return;
+        handlePastedText(str);
+        return;
       }
 
       let idx = 0;
@@ -2197,7 +2245,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
 
         if (rest.startsWith('\x03')) {
           cleanup();
-          const down = (bufferLines.length - 1 - cursorLine) + 2;
+          const down = bufferLines.length - 1 - cursorLine + 2;
           process.stdout.write(`\x1b[${down}B\r\n`);
           process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
           process.exit(0);
@@ -2223,7 +2271,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
         if (rest.startsWith('\x04')) {
           if (bufferLines.join('').length === 0) {
             cleanup();
-            const down = (bufferLines.length - 1 - cursorLine) + 2;
+            const down = bufferLines.length - 1 - cursorLine + 2;
             process.stdout.write(`\x1b[${down}B\r\n`);
             process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
             process.exit(0);
@@ -2255,7 +2303,7 @@ async function readInlinePrompt(options: OpenCodePromptOptions): Promise<string 
 
           if (parsed.type === 'ctrl_c') {
             cleanup();
-            const down = (bufferLines.length - 1 - cursorLine) + 2;
+            const down = bufferLines.length - 1 - cursorLine + 2;
             process.stdout.write(`\x1b[${down}B\r\n`);
             process.stdout.write(chalk.yellow('Exiting IUB CLI...\n'));
             process.exit(0);
@@ -2418,7 +2466,10 @@ export async function readOpenCodePrompt(options: OpenCodePromptOptions): Promis
 // ─────────────────────────────────────────────────────────────────────────────
 // expandOpenCodeMentions: @file, images, and URL auto-ingestion
 // ─────────────────────────────────────────────────────────────────────────────
-export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSignal): Promise<{
+export async function expandOpenCodeMentions(
+  rawPrompt: string,
+  signal?: AbortSignal
+): Promise<{
   expandedPrompt: string;
   attachedFiles: string[];
   attachedImages: ImagePayload[];
@@ -2459,7 +2510,8 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
         const snippet = fetched.slice(0, 20000);
         contexts.push(
           `\n--- [Attached Web Resource: ${targetUrl} (${snippet.length} chars)] ---\n` +
-            snippet + '\n'
+            snippet +
+            '\n'
         );
         attachedFiles.push(`web:${targetUrl.slice(0, 45)}...`);
       }
@@ -2520,7 +2572,11 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
           const ext = path.extname(resolvedPath).replace('.', '') || 'text';
           contexts.push(
             `\n--- [Attached Workspace File: @${rawPath} (${lineCount} lines, ${stat.size} bytes)] ---\n` +
-              '```' + ext + '\n' + content + '\n```'
+              '```' +
+              ext +
+              '\n' +
+              content +
+              '\n```'
           );
           attachedFiles.push(`@${rawPath}`);
         } catch {}
@@ -2532,7 +2588,8 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
             .slice(0, 40);
           contexts.push(
             `\n--- [Attached Directory Listing: @${rawPath}/ (${files.length} items)] ---\n` +
-              files.join('\n') + '\n'
+              files.join('\n') +
+              '\n'
           );
           attachedFiles.push(`@${rawPath}/`);
         } catch {}
@@ -2542,13 +2599,14 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
 
   // Also auto-detect drag-and-dropped image files or direct image paths without @
   // Includes Termux/Android storage paths like /sdcard/Pictures/... and ~/storage/...
-  const rawImageRegex = /(?:^|\s)["']?([a-zA-Z]:[\\/][^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp)|(?:\.{1,2}[\\/]|[a-zA-Z0-9_\-]+[\\/]|~[\\/]|\/)[^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp))["']?(?=\s|$)/gi;
+  const rawImageRegex =
+    /(?:^|\s)["']?([a-zA-Z]:[\\/][^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp)|(?:\.{1,2}[\\/]|[a-zA-Z0-9_\-]+[\\/]|~[\\/]|\/)[^\r\n"']+\.(?:png|jpg|jpeg|webp|gif|bmp))["']?(?=\s|$)/gi;
   const rawImageMatches = Array.from(rawPrompt.matchAll(rawImageRegex));
   for (const m of rawImageMatches) {
     if (signal?.aborted) break;
     const rawPath = m[1].replace(/["']/g, '').trim();
     const resolvedPath = resolveImagePath(rawPath);
-    if (fs.existsSync(resolvedPath) && !attachedImages.some(img => img.path === resolvedPath)) {
+    if (fs.existsSync(resolvedPath) && !attachedImages.some((img) => img.path === resolvedPath)) {
       const payload = loadImagePayload(resolvedPath);
       if (payload) {
         attachedImages.push(payload);
@@ -2570,9 +2628,7 @@ export async function expandOpenCodeMentions(rawPrompt: string, signal?: AbortSi
   }
 
   return {
-    expandedPrompt: attachedFiles.length > 0
-      ? rawPrompt + '\n\n' + contexts.join('\n')
-      : rawPrompt,
+    expandedPrompt: attachedFiles.length > 0 ? rawPrompt + '\n\n' + contexts.join('\n') : rawPrompt,
     attachedFiles,
     attachedImages,
   };

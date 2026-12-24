@@ -8,10 +8,10 @@ import chalk from 'chalk';
  * Represents the payload structure for a processed image file.
  */
 export interface ImagePayload {
-  path: string;      // Absolute path to the image file
-  base64: string;    // Base64 encoded string of the image content
-  mimeType: string;  // MIME type of the image (e.g., 'image/png')
-  size: number;      // Size of the image file in bytes
+  path: string; // Absolute path to the image file
+  base64: string; // Base64 encoded string of the image content
+  mimeType: string; // MIME type of the image (e.g., 'image/png')
+  size: number; // Size of the image file in bytes
 }
 
 // Set of supported image file extensions for fast O(1) lookup
@@ -35,7 +35,8 @@ export function resolveImagePath(rawPath: string): string {
   let value = rawPath.trim();
   if (
     value.length >= 2 &&
-    ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
   ) {
     value = value.slice(1, -1).trim();
   }
@@ -94,7 +95,7 @@ export function getImageMimeType(filePath: string): string {
 /**
  * Reads an image file from disk and returns a base64 encoded payload.
  * Validates file existence, type, and enforces a 15MB size limit for API safety.
- * 
+ *
  * @param filePath - The relative or absolute path to the image file.
  * @returns An ImagePayload object if successful, or null if the file is invalid, missing, or too large.
  */
@@ -129,7 +130,10 @@ function hasValidImageSignature(filePath: string, buffer: Buffer): boolean {
     case '.bmp':
       return buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d;
     case '.svg': {
-      const head = buffer.subarray(0, Math.min(buffer.length, 4096)).toString('utf-8').toLowerCase();
+      const head = buffer
+        .subarray(0, Math.min(buffer.length, 4096))
+        .toString('utf-8')
+        .toLowerCase();
       return head.includes('<svg');
     }
     default:
@@ -141,7 +145,7 @@ export function loadImagePayload(filePath: string): ImagePayload | null {
   try {
     // Resolve the absolute path (supports ~, quotes, file:// URIs, and relative paths)
     const resolved = resolveImagePath(filePath);
-    
+
     // Check if file exists and is actually a file (not a directory)
     if (!fs.existsSync(resolved)) return null;
 
@@ -299,7 +303,7 @@ function captureTermuxImage(outDir: string): string | null {
 /**
  * Captures an image directly from the system clipboard across Windows, macOS, Linux, and Termux.
  * Saves the extracted image as an image file and returns its absolute path.
- * 
+ *
  * @param customOutDir - Optional custom directory to save the screenshot. Defaults to `.iubcli/screenshots` in the CWD.
  * @returns The absolute path to the saved image file, or null if no image was found or extraction failed.
  */
@@ -362,8 +366,8 @@ export function captureClipboardImage(customOutDir?: string): string | null {
         .execSync('powershell -NoProfile -NonInteractive -Command -', {
           input: psScript,
           encoding: 'utf8',
-          timeout: 5000,      // 5 second timeout
-          windowsHide: true,  // Hide the PowerShell console window
+          timeout: 5000, // 5 second timeout
+          windowsHide: true, // Hide the PowerShell console window
         })
         .trim();
 
@@ -375,7 +379,7 @@ export function captureClipboardImage(customOutDir?: string): string | null {
       // Return null if PowerShell execution fails or times out
       return null;
     }
-  } 
+  }
   // ==========================================
   // MACOS IMPLEMENTATION
   // ==========================================
@@ -387,7 +391,8 @@ export function captureClipboardImage(customOutDir?: string): string | null {
         stdio: 'ignore',
         timeout: 3000,
       });
-      if (res.status === 0 && fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+      if (res.status === 0 && fs.existsSync(outPath) && fs.statSync(outPath).size > 0)
+        return outPath;
     } catch {
       // Ignore pngpaste failure, fallback to native AppleScript
     }
@@ -419,7 +424,7 @@ export function captureClipboardImage(customOutDir?: string): string | null {
       // Return null if AppleScript execution fails
       return null;
     }
-  } 
+  }
   // ==========================================
   // LINUX IMPLEMENTATION
   // ==========================================
