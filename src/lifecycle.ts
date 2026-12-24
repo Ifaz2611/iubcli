@@ -8,7 +8,7 @@ function cleanupTerminalAndMesh(): void {
 }
 
 // Ensure terminal viewport & mesh connections are cleanly restored on process exit
-// terminal View port ristore via this Point 
+// terminal View port ristore via this Point
 export function gracefulExit(code = 0): void {
   process.exitCode = code;
   try {
