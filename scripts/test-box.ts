@@ -13,8 +13,8 @@ const testWidths = [16, 20, 24, 32, 40, 44, 50, 60, 72, 80, 84, 96, 120];
 const testModels = [
   'gemini-3.5-flash-lite',
   'openrouter/free',
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'qwen-2.5-coder-32b',
+  'z-ai/glm-5.3:free',
+  'openai/gpt-oss-120b',
 ];
 const testModes: Array<'build' | 'plan'> = ['build', 'plan'];
 
@@ -101,7 +101,7 @@ console.log(
 console.log(renderBottomBorder(74, sampleBorderColor));
 console.log('\nSample rendered box output (width 60, PLAN mode):');
 const planBorderColor = chalk.hex('#FFB300');
-console.log(renderTopBorder(60, false, 'qwen-2.5-coder-32b', planBorderColor));
+console.log(renderTopBorder(60, false, 'openai/gpt-oss-120b', planBorderColor));
 console.log(renderContentLine(60, 'Review system architecture', true, false, planBorderColor));
 console.log(renderHintLine(60, '· Shift+Enter: newline • /help', planBorderColor));
 console.log(renderBottomBorder(60, planBorderColor));

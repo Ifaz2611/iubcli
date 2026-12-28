@@ -607,9 +607,9 @@ async function selectModelForProvider(
         hint: '1M context agentic coder (Free)',
       },
       {
-        value: 'inclusionai/ling-3.2-flash:free',
-        label: 'inclusionai/ling-3.2-flash:free',
-        hint: '1M hybrid reasoner (Free)',
+        value: 'z-ai/glm-5.3:free',
+        label: 'z-ai/glm-5.3:free',
+        hint: 'GLM 5.3 frontier reasoner (Free)',
       },
       {
         value: 'custom_input',

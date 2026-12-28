@@ -862,10 +862,10 @@ export function showFreeApiKeyGuide(): void {
     `     • ${chalk.yellow('nvidia/nemotron-3.5-lightning:free')} (1M token context ultra-fast MoE)`
   );
   console.log(
-    `     • ${chalk.yellow('baidu/ernie-5.5-flash-preview:free')} (1M token context foundation model)`
+    `     • ${chalk.yellow('z-ai/glm-5.3:free')} (GLM 5.3 frontier reasoner, 1M context)`
   );
   console.log(
-    `     • ${chalk.yellow('inclusionai/ling-3.2-flash:free')} (1M token context hybrid reasoning)`
+    `     • ${chalk.yellow('recursive/flint-v1.1:free')} (Open MoE model, 262k context)`
   );
   console.log(`   ${chalk.gray('Quota:')} 100% Free with zero payment or credit card needed!\n`);
 
@@ -898,22 +898,22 @@ export function showFreeApiKeyGuide(): void {
   );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.groq.com/openai/v1')}`);
   console.log(
-    `   ${chalk.gray('Free Models:')} ${chalk.yellow('deepseek-r1-distill-llama-70b')}, ${chalk.yellow('llama-3.3-70b-versatile')}, ${chalk.yellow('qwen-2.5-coder-32b')}`
+    `   ${chalk.gray('Free Models:')} ${chalk.yellow('openai/gpt-oss-120b')}, ${chalk.yellow('openai/gpt-oss-20b')}, ${chalk.yellow('qwen/qwen3.8-27b')}`
   );
-  console.log(`   ${chalk.gray('Quota:')} 14,400 Requests per day free!\n`);
+  console.log(`   ${chalk.gray('Quota:')} Generous free tier on GroqCloud!\n`);
 
-  // 5. Cerebras Cloud (1,800+ tokens/sec - Free Tier)
+  // 5. Cerebras Cloud (Wafer-Scale Speed - Trial Credits)
   console.log(
-    chalk.bold.hex('#00A3FF')("5. Cerebras Cloud (World's Fastest 1,800+ tokens/sec - Free Tier)")
+    chalk.bold.hex('#00A3FF')("5. Cerebras Cloud (World's Fastest 3,000+ tokens/sec - Trial Credits)")
   );
   console.log(
     `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://cloud.cerebras.ai')}`
   );
   console.log(`   ${chalk.gray('Base URL:')} ${chalk.cyan('https://api.cerebras.ai/v1')}`);
   console.log(
-    `   ${chalk.gray('Free Models:')} ${chalk.yellow('llama3.3-70b')}, ${chalk.yellow('llama3.1-8b')} (128k Context)`
+    `   ${chalk.gray('Models:')} ${chalk.yellow('gpt-oss-120b')}, ${chalk.yellow('qwen-3.8-27b')} ($5 trial credit, then pay-as-you-go)`
   );
-  console.log(`   ${chalk.gray('Quota:')} Free tier available with ultra-low latency!\n`);
+  console.log(`   ${chalk.gray('Quota:')} $5 trial credit on signup!\n`);
 
   // 6. Local Offline Models (Ollama)
   console.log(
@@ -1054,7 +1054,7 @@ export function showTokenLimitsGuide(): void {
         },
         {
           cells: [
-            'nvidia/nemotron-3-nano-omni-30b-a3b:free',
+            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
             '256,000 toks',
             '20 RPM',
             'Reasoning',
@@ -1062,48 +1062,23 @@ export function showTokenLimitsGuide(): void {
           paints: ['green', 'white', 'yellow', 'green'],
         },
         {
-          cells: ['baidu/ernie-5.5-flash-preview:free', '1,024,000 toks', '20 RPM', '1M Free'],
+          cells: ['z-ai/glm-5.3:free', '1,048,576 toks', '20 RPM', 'GLM Free'],
           paints: ['green', 'cyan', 'yellow', 'green'],
         },
         {
-          cells: ['inclusionai/ling-3.2-flash:free', '1,048,576 toks', '20 RPM', '1M Free'],
+          cells: ['prime-intellect/intellect-4:free', '1,048,576 toks', '20 RPM', '1M Free'],
           paints: ['green', 'cyan', 'yellow', 'green'],
         },
         {
-          cells: ['meta-llama/llama-3.3-70b-instruct:free', '131,072 toks', '20 RPM', '128K Free'],
+          cells: ['scaledown/toolcall:free', '1,000,000 toks', '20 RPM', 'Tools Free'],
+          paints: ['green', 'cyan', 'yellow', 'green'],
+        },
+        {
+          cells: ['liquid/lfm-3-1.7b:free', '262,144 toks', '20 RPM', 'Edge Free'],
           paints: ['green', 'white', 'yellow', 'green'],
         },
         {
-          cells: ['qwen/qwen-2.5-coder-32b-instruct:free', '32,768 toks', '20 RPM', 'Code 32K'],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: [
-            'mistralai/mistral-small-24b-instruct-2501:free',
-            '32,768 toks',
-            '20 RPM',
-            'Small 32K',
-          ],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: ['deepseek/deepseek-r1:free', '163,840 toks', '20 RPM', 'R1 Free'],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: ['deepseek/deepseek-chat:free', '64,000 toks', '20 RPM', 'Chat Free'],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: ['mistralai/devstral-2512:free', '131,072 toks', '20 RPM', '128K Free'],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: ['liquid/lfm-3-1.7b:free', '32,768 toks', '20 RPM', 'Edge Free'],
-          paints: ['green', 'white', 'yellow', 'green'],
-        },
-        {
-          cells: ['recursive/flint-v1.0:free', '131,072 toks', '20 RPM', '128K Free'],
+          cells: ['recursive/flint-v1.1:free', '262,144 toks', '20 RPM', 'MoE Free'],
           paints: ['green', 'white', 'yellow', 'green'],
         },
       ],
@@ -1135,23 +1110,23 @@ export function showTokenLimitsGuide(): void {
       headers: ['Model', 'Context Window', 'Req / Minute', 'Tokens / Min', 'Daily Quota'],
       rows: [
         {
-          cells: ['llama-3.3-70b-versatile', '128,000 toks', '30 RPM', '6,000 TPM', '14,400 RPD'],
+          cells: ['openai/gpt-oss-120b', '131,072 toks', '30 RPM', '8,000 TPM', 'Free Tier'],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
-          cells: ['qwen-2.5-coder-32b', '128,000 toks', '30 RPM', '6,000 TPM', '14,400 RPD'],
+          cells: ['openai/gpt-oss-20b', '131,072 toks', '30 RPM', '8,000 TPM', 'Free Tier'],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
-          cells: ['llama-3.1-8b-instant', '128,000 toks', '30 RPM', '20,000 TPM', '14,400 RPD'],
+          cells: ['qwen/qwen3.8-27b', '262,144 toks', '30 RPM', '7,000 TPM', 'Free Tier'],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
-          cells: ['mixtral-8x7b-32768', '32,768 toks', '30 RPM', '5,000 TPM', '14,400 RPD'],
+          cells: ['llama-3.3-70b-versatile', '131,072 toks', '30 RPM', '6,000 TPM', 'Enterprise'],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
         {
-          cells: ['gemma2-9b-it', '8,192 toks', '30 RPM', '15,000 TPM', '14,400 RPD'],
+          cells: ['llama-3.1-8b-instant', '131,072 toks', '30 RPM', '20,000 TPM', 'Enterprise'],
           paints: ['green', 'white', 'yellow', 'cyan', 'green'],
         },
       ],
@@ -1169,19 +1144,19 @@ export function showTokenLimitsGuide(): void {
     chalk.bold.hex('#00A3FF')('5. Frontier Flagship Coding Agents (OpenRouter / custom endpoints)')
   );
   console.log(
-    `   • ${chalk.white('anthropic/claude-3.5-sonnet')} : ${chalk.cyan('200,000 tokens')} context | Top-ranked coding benchmark model`
+    `   • ${chalk.white('anthropic/claude-opus-5.6')}   : ${chalk.cyan('1,000,000 tokens')} context | Anthropic flagship for agentic coding`
   );
   console.log(
-    `   • ${chalk.white('openai/gpt-4o')}               : ${chalk.cyan('128,000 tokens')} context | Flagship multimodal developer agent`
+    `   • ${chalk.white('openai/gpt-6.3-astra')}        : ${chalk.cyan('1,050,000 tokens')} context | OpenAI flagship reasoning model`
   );
   console.log(
-    `   • ${chalk.white('openai/o3-mini')}             : ${chalk.cyan('200,000 tokens')} context | Deep STEM & competitive reasoning`
+    `   • ${chalk.white('openai/gpt-6.2-sol')}          : ${chalk.cyan('1,050,000 tokens')} context | Balanced everyday coding & agents`
   );
   console.log(
-    `   • ${chalk.white('mistralai/codestral-2501')}   : ${chalk.cyan('256,000 tokens')} context | Dedicated 256K software engineering model`
+    `   • ${chalk.white('mistralai/codestral-2508')}    : ${chalk.cyan('256,000 tokens')} context | Dedicated software engineering model`
   );
   console.log(
-    `   • ${chalk.white('google/gemini-2.5-pro')}       : ${chalk.cyan('2,097,152 tokens')} context | Massive 2 Million token long-context frontier\n`
+    `   • ${chalk.white('minimax/minimax-m4')}          : ${chalk.cyan('1,048,576 tokens')} context | Open-weight multimodal flagship\n`
   );
 
   // 6. Local Offline Models (Ollama)
