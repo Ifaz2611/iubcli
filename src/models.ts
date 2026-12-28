@@ -416,7 +416,7 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     provider: 'gemini',
     category: 'gemini',
     description:
-      "Best-in-class intelligence with speed and efficiency for high-volume workloads, parallel subagents, and coding. GA on free and paid tiers.",
+      'Best-in-class intelligence with speed and efficiency for high-volume workloads, parallel subagents, and coding. GA on free and paid tiers.',
     badge: '100% Free',
     contextLength: '1,048,576',
   },
@@ -578,8 +578,7 @@ export const AGENT_MODELS: AgentModelPreset[] = [
     name: 'DeepSeek Reasoner (Chain-of-Thought)',
     provider: 'custom',
     category: 'deepseek',
-    description:
-      'DeepSeek frontier reasoning model via platform.deepseek.com (pay-as-you-go).',
+    description: 'DeepSeek frontier reasoning model via platform.deepseek.com (pay-as-you-go).',
     badge: 'R1 Reasoning',
     contextLength: '128,000',
     baseURL: 'https://api.deepseek.com/v1',

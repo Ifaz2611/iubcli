@@ -864,9 +864,7 @@ export function showFreeApiKeyGuide(): void {
   console.log(
     `     • ${chalk.yellow('z-ai/glm-5.3:free')} (GLM 5.3 frontier reasoner, 1M context)`
   );
-  console.log(
-    `     • ${chalk.yellow('recursive/flint-v1.1:free')} (Open MoE model, 262k context)`
-  );
+  console.log(`     • ${chalk.yellow('recursive/flint-v1.1:free')} (Open MoE model, 262k context)`);
   console.log(`   ${chalk.gray('Quota:')} 100% Free with zero payment or credit card needed!\n`);
 
   // 3. DeepSeek Platform
@@ -904,7 +902,9 @@ export function showFreeApiKeyGuide(): void {
 
   // 5. Cerebras Cloud (Wafer-Scale Speed - Trial Credits)
   console.log(
-    chalk.bold.hex('#00A3FF')("5. Cerebras Cloud (World's Fastest 3,000+ tokens/sec - Trial Credits)")
+    chalk.bold.hex('#00A3FF')(
+      "5. Cerebras Cloud (World's Fastest 3,000+ tokens/sec - Trial Credits)"
+    )
   );
   console.log(
     `   ${chalk.gray('Direct Link:')} ${chalk.bold.underline.cyan('https://cloud.cerebras.ai')}`
