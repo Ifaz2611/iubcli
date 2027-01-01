@@ -10,10 +10,26 @@ const SECRET_PATTERNS: RegExp[] = [
   /sk-or-[A-Za-z0-9_-]{4,}/g,
   /sk-[A-Za-z0-9_-]{6,}/g,
   /gsk_[A-Za-z0-9_-]{4,}/g,
+  /ghp_[A-Za-z0-9]{10,}/g,
+  /github_pat_[A-Za-z0-9_]{10,}/g,
+  /xox[baprs]-[A-Za-z0-9-]{4,}/g,
   /Bearer\s+[A-Za-z0-9._-]+/gi,
 ];
 
 const SECRET_KEY_PATTERN = /(api[_-]?key|token|secret|authorization|password|credential)/i;
+
+// Token-usage metric keys contain "token" but are not secrets.
+const NON_SECRET_TOKEN_KEYS = new Set([
+  'totaltokens',
+  'prompttokens',
+  'completiontokens',
+  'cachedtokens',
+]);
+
+function isSecretKey(key: string): boolean {
+  if (NON_SECRET_TOKEN_KEYS.has(key.toLowerCase())) return false;
+  return SECRET_KEY_PATTERN.test(key);
+}
 
 let crashHandlersInstalled = false;
 let activeSessionId: string | undefined;
@@ -54,26 +70,33 @@ function redactValue(value: unknown, depth = 0, seen = new WeakSet<object>()): u
   seen.add(value as object);
 
   if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, depth + 1, seen));
+    const result = value.map((item) => redactValue(item, depth + 1, seen));
+    seen.delete(value as object);
+    return result;
   }
   if (value instanceof Error) {
+    seen.delete(value as object);
     return formatError(value);
   }
 
   const output: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (SECRET_KEY_PATTERN.test(key)) {
+    if (isSecretKey(key)) {
       output[key] = '[REDACTED]';
     } else {
       output[key] = redactValue(entry, depth + 1, seen);
     }
   }
+  seen.delete(value as object);
   return output;
 }
 
-export function formatError(err: unknown): Record<string, unknown> {
+export function formatError(err: unknown, depth = 0): Record<string, unknown> {
   if (!err || typeof err !== 'object') {
     return { message: redactSecrets(String(err)) };
+  }
+  if (depth > 4) {
+    return { message: '[MaxDepth]' };
   }
   const e = err as any;
   const result: Record<string, unknown> = {
@@ -90,7 +113,7 @@ export function formatError(err: unknown): Record<string, unknown> {
     result.stack = redactSecrets(e.stack);
   }
   if (e.cause !== undefined) {
-    result.cause = formatError(e.cause);
+    result.cause = formatError(e.cause, depth + 1);
   }
   return result;
 }
@@ -126,12 +149,13 @@ export function logEvent(
     const safeData = redactValue(data) as Record<string, unknown>;
     const resolvedSessionId = sessionId ?? activeSessionId;
     const entry: Record<string, unknown> = {
+      // Caller-supplied data first so it can never spoof log metadata fields.
+      ...(safeData && typeof safeData === 'object' ? safeData : { data: safeData }),
       ts: new Date().toISOString(),
       level,
       event,
       pid: process.pid,
       ...(resolvedSessionId ? { sessionId: resolvedSessionId } : {}),
-      ...(safeData && typeof safeData === 'object' ? safeData : { data: safeData }),
     };
     fs.appendFileSync(logPath, JSON.stringify(entry) + '\n', 'utf8');
   } catch {}

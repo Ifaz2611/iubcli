@@ -187,18 +187,19 @@ const QUOTA_MARKERS = [
   'provider unusable',
 ];
 
-const AUTH_MARKERS = [
+// Strong markers unambiguously indicate bad credentials. Weak markers like
+// "api key"/"forbidden" also appear in quota and rate-limit messages, so they
+// only classify as AUTH when no quota/rate-limit signal is present.
+const AUTH_STRONG_MARKERS = [
   'api_key_invalid',
   'invalid_api_key',
   'incorrect api key',
   'invalid api key',
-  'user not found',
   'authentication failed',
-  'unauthorized',
-  'forbidden',
-  'api key',
   'auth error',
 ];
+
+const AUTH_WEAK_MARKERS = ['user not found', 'unauthorized', 'forbidden', 'api key'];
 
 const RATE_LIMIT_MARKERS = [
   'resource_exhausted',
@@ -304,22 +305,32 @@ function classifyProviderError(err: any): IUBError {
     return new IUBError(message, { ...baseOptions, code: ErrorCode.ABORTED, retryable: false });
   }
 
-  if (
+  const quotaHit =
+    status === 402 ||
+    hasAnyMarker(lower, QUOTA_MARKERS) ||
+    hasStatusToken(lower, 402) ||
+    errCode === 'insufficient_quota';
+
+  const rateLimitHit =
+    status === 429 ||
+    hasStatusToken(lower, 429) ||
+    hasAnyMarker(lower, RATE_LIMIT_MARKERS) ||
+    /\b(tpm|rpm)\b/i.test(lower) ||
+    (errCode === 'resource_exhausted' && lower.includes('quota'));
+
+  const authHit =
     status === 401 ||
     status === 403 ||
     hasStatusToken(lower, 401) ||
     hasStatusToken(lower, 403) ||
-    hasAnyMarker(lower, AUTH_MARKERS)
-  ) {
+    hasAnyMarker(lower, AUTH_STRONG_MARKERS) ||
+    (hasAnyMarker(lower, AUTH_WEAK_MARKERS) && !quotaHit && !rateLimitHit);
+
+  if (authHit) {
     return new IUBError(message, { ...baseOptions, code: ErrorCode.AUTH, retryable: false });
   }
 
-  if (
-    status === 402 ||
-    hasAnyMarker(lower, QUOTA_MARKERS) ||
-    hasStatusToken(lower, 402) ||
-    errCode === 'insufficient_quota'
-  ) {
+  if (quotaHit) {
     return new IUBError(message, {
       ...baseOptions,
       code: ErrorCode.QUOTA_EXHAUSTED,
@@ -340,13 +351,7 @@ function classifyProviderError(err: any): IUBError {
     });
   }
 
-  if (
-    status === 429 ||
-    hasStatusToken(lower, 429) ||
-    hasAnyMarker(lower, RATE_LIMIT_MARKERS) ||
-    /\b(tpm|rpm)\b/i.test(lower) ||
-    (errCode === 'resource_exhausted' && lower.includes('quota'))
-  ) {
+  if (rateLimitHit) {
     return new IUBError(message, { ...baseOptions, code: ErrorCode.RATE_LIMIT, retryable: true });
   }
 
