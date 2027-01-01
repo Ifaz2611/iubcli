@@ -1,5 +1,6 @@
 import { getActiveMeshNode } from './tools.js';
 import { deactivateFixedDock, restoreTerminalViewport } from './prompt.js';
+import { installCrashLogHandlers, logEvent } from './crashlog.js';
 
 function cleanupTerminalAndMesh(): void {
   getActiveMeshNode()?.stop();
@@ -20,14 +21,19 @@ export function gracefulExit(code = 0): void {
 }
 
 export function registerProcessExitHandlers(): void {
-  process.on('exit', () => {
+  installCrashLogHandlers();
+  logEvent('process_start', { argv: process.argv.slice(2), node: process.version }, 'info');
+  process.on('exit', (code) => {
+    logEvent('process_exit', { code }, 'info');
     cleanupTerminalAndMesh();
   });
   process.on('SIGINT', () => {
+    logEvent('process_signal', { signal: 'SIGINT' }, 'warn');
     cleanupTerminalAndMesh();
     process.exit(0);
   });
   process.on('SIGTERM', () => {
+    logEvent('process_signal', { signal: 'SIGTERM' }, 'warn');
     cleanupTerminalAndMesh();
     process.exit(0);
   });

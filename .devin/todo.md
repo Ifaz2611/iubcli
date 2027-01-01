@@ -7,10 +7,10 @@
 - [x] Type-check scripts/ too (currently only src via tsconfig?)
 
 ## Reliability
-- [ ] Add timeout/retry/backoff logic to all API calls in `agent.ts`
-- [ ] Persist conversation history per session so `/resume` or restarting doesn't lose context
-- [ ] Add structured error codes instead of `err.message` string checks
-- [ ] Add a crash-recovery log file (`.iubcli/log`) for post-mortem debugging
+- [x] Add timeout/retry/backoff logic to all API calls in `agent.ts`
+- [x] Persist conversation history per session so `/resume` or restarting doesn't lose context
+- [x] Add structured error codes instead of `err.message` string checks
+- [x] Add a crash-recovery log file (`.iubcli/log`) for post-mortem debugging
 
 ## Security
 - [ ] Never log or echo API keys — audit `config.ts` / error paths

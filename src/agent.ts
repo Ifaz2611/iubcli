@@ -37,6 +37,23 @@ import { detectProjectContext } from './detector.js';
 import { updateFixedBottomStatus } from './prompt.js';
 import type { ImagePayload } from './image.js';
 import { exploreAndSelectFreeModel } from './explorer.js';
+import {
+  ErrorCode,
+  IUBError,
+  classifyReasonString,
+  isAbortError,
+  isProviderDeadError,
+  toIUBError,
+} from './errors.js';
+import { withRetryAndTimeout } from './retry.js';
+import { logError, logEvent, setActiveSessionId } from './crashlog.js';
+import {
+  createSessionId,
+  listSessions,
+  loadSession,
+  saveSession,
+  type SessionSummary,
+} from './session.js';
 import chalk from 'chalk';
 
 export type AgentMode = 'build' | 'plan';
@@ -238,11 +255,135 @@ export class IUBAgent {
     totalRequests: 0,
   };
 
-  constructor(config: IUBCLIConfig, mode: AgentMode = 'build') {
+  private sessionId: string;
+  private sessionCreatedAt: string;
+  private persistenceEnabled: boolean;
+
+  constructor(
+    config: IUBCLIConfig,
+    mode: AgentMode = 'build',
+    options?: { sessionId?: string; persistence?: boolean }
+  ) {
     this.config = config;
     this.mode = mode;
+    this.sessionId = options?.sessionId || createSessionId();
+    this.sessionCreatedAt = new Date().toISOString();
+    this.persistenceEnabled = options?.persistence !== false;
+    setActiveSessionId(this.sessionId);
     this.initClients();
-    this.resetHistory();
+    this.resetHistory(false);
+    logEvent(
+      'session_created',
+      {
+        provider: this.config.provider,
+        model: this.config.model,
+        mode: this.mode,
+      },
+      'info',
+      this.sessionId
+    );
+  }
+
+  public getSessionId(): string {
+    return this.sessionId;
+  }
+
+  public listSavedSessions(): SessionSummary[] {
+    return listSessions();
+  }
+
+  /**
+   * Persist the active conversation so `/resume` or a restart keeps context.
+   */
+  public saveSessionState(): void {
+    if (!this.persistenceEnabled) return;
+    try {
+      saveSession({
+        version: 1,
+        id: this.sessionId,
+        createdAt: this.sessionCreatedAt,
+        updatedAt: new Date().toISOString(),
+        mode: this.mode,
+        provider: this.config.provider,
+        model: this.config.model,
+        openAIMessages: this.openAIMessages,
+        geminiContents: this.geminiContents,
+        metrics: { ...this.metrics },
+      });
+    } catch (err) {
+      logError('session_save_failed', err, { sessionId: this.sessionId }, this.sessionId);
+    }
+  }
+
+  /**
+   * Restore a persisted session (specific id, or most recent when omitted).
+   */
+  public restoreSession(id?: string): { id: string; mode: AgentMode; turns: number } | null {
+    try {
+      const session = loadSession(id);
+      if (!session) return null;
+
+      this.sessionId = session.id;
+      this.sessionCreatedAt = session.createdAt || new Date().toISOString();
+      this.mode = session.mode === 'plan' ? 'plan' : 'build';
+      setActiveSessionId(this.sessionId);
+
+      const restoredMessages = Array.isArray(session.openAIMessages)
+        ? [...session.openAIMessages]
+        : [];
+      if (restoredMessages.length > 0 && restoredMessages[0]?.role === 'system') {
+        restoredMessages[0] = {
+          role: 'system',
+          content: getSystemPrompt(this.mode),
+        };
+      } else {
+        restoredMessages.unshift({
+          role: 'system' as const,
+          content: getSystemPrompt(this.mode),
+        });
+      }
+      this.openAIMessages =
+        restoredMessages as OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+      this.geminiContents = Array.isArray(session.geminiContents) ? session.geminiContents : [];
+
+      if (session.metrics) {
+        this.metrics = {
+          totalTokens: Number(session.metrics.totalTokens) || 0,
+          promptTokens: Number(session.metrics.promptTokens) || 0,
+          completionTokens: Number(session.metrics.completionTokens) || 0,
+          totalRequests: Number(session.metrics.totalRequests) || 0,
+        };
+      } else {
+        this.metrics = {
+          totalTokens: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalRequests: 0,
+        };
+      }
+
+      this.attemptedModelsInCascade.clear();
+      this.deadProvidersInTurn.clear();
+      this.cascadeStepsCount = 0;
+      this.neverStopAttempts = 0;
+
+      const turns =
+        this.openAIMessages.filter((m) => m.role !== 'system').length + this.geminiContents.length;
+      logEvent(
+        'session_restored',
+        { sessionId: this.sessionId, turns, mode: this.mode },
+        'info',
+        this.sessionId
+      );
+      return { id: this.sessionId, mode: this.mode, turns };
+    } catch (err) {
+      logError('session_restore_failed', err, { requestedId: id });
+      return null;
+    }
+  }
+
+  public restoreLatestSession(): { id: string; mode: AgentMode; turns: number } | null {
+    return this.restoreSession(undefined);
   }
 
   private initClients(): void {
@@ -281,6 +422,7 @@ export class IUBAgent {
     if (this.mode === mode) return;
     this.mode = mode;
     this.updateSystemPrompt();
+    this.saveSessionState();
   }
 
   /**
@@ -583,7 +725,8 @@ export class IUBAgent {
   public async cascadeModel(
     currentModel: string,
     reason: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    errorCode?: ErrorCode
   ): Promise<string | null> {
     if (signal?.aborted) return null;
     this.cascadeStepsCount++;
@@ -597,21 +740,20 @@ export class IUBAgent {
       return null;
     }
 
-    const lowerReason = reason.toLowerCase();
-    const isProviderAuthOrBalanceFailure =
-      lowerReason.includes('401') ||
-      lowerReason.includes('403') ||
-      lowerReason.includes('auth error') ||
-      lowerReason.includes('api key') ||
-      lowerReason.includes('user not found') ||
-      lowerReason.includes('free-models-per-day') ||
-      lowerReason.includes('free_daily_limit') ||
-      lowerReason.includes('daily free') ||
-      lowerReason.includes('insufficient_quota') ||
-      lowerReason.includes('insufficient_balance') ||
-      lowerReason.includes('insufficient balance') ||
-      lowerReason.includes('402') ||
-      lowerReason.includes('provider unusable');
+    const resolvedCode = errorCode ?? classifyReasonString(reason);
+    const isProviderAuthOrBalanceFailure = isProviderDeadError(resolvedCode);
+    logEvent(
+      'model_cascade',
+      {
+        fromModel: currentModel,
+        fromProvider: this.config.provider,
+        reason,
+        code: resolvedCode,
+        deadProvider: isProviderAuthOrBalanceFailure,
+      },
+      'warn',
+      this.sessionId
+    );
 
     if (isProviderAuthOrBalanceFailure) {
       this.deadProvidersInTurn.add(this.config.provider);
@@ -865,7 +1007,7 @@ export class IUBAgent {
   /**
    * Reset conversation memory.
    */
-  public resetHistory(): void {
+  public resetHistory(persist = true): void {
     this.openAIMessages = [
       {
         role: 'system',
@@ -873,6 +1015,9 @@ export class IUBAgent {
       },
     ];
     this.geminiContents = [];
+    if (persist) {
+      this.saveSessionState();
+    }
   }
 
   /**
@@ -922,6 +1067,7 @@ export class IUBAgent {
     }
 
     const turnsAfter = this.openAIMessages.length + this.geminiContents.length;
+    this.saveSessionState();
     return { turnsBefore, turnsAfter };
   }
 
@@ -966,19 +1112,30 @@ export class IUBAgent {
     signal?: AbortSignal
   ): Promise<T> {
     if (signal?.aborted) {
-      throw new Error('ABORTED_BY_USER');
+      throw new IUBError('ABORTED_BY_USER', { code: ErrorCode.ABORTED, retryable: false });
     }
 
     let timeoutId: NodeJS.Timeout | undefined;
     let onAbort: (() => void) | undefined;
 
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error(timeoutMessage)), this.getRequestTimeoutMs());
+      timeoutId = setTimeout(
+        () =>
+          reject(
+            new IUBError(timeoutMessage, {
+              code: ErrorCode.TIMEOUT,
+              retryable: true,
+              status: 408,
+            })
+          ),
+        this.getRequestTimeoutMs()
+      );
     });
 
     const abortPromise = new Promise<never>((_, reject) => {
       if (signal) {
-        onAbort = () => reject(new Error('ABORTED_BY_USER'));
+        onAbort = () =>
+          reject(new IUBError('ABORTED_BY_USER', { code: ErrorCode.ABORTED, retryable: false }));
         signal.addEventListener('abort', onAbort, { once: true });
       }
     });
@@ -1096,13 +1253,24 @@ export class IUBAgent {
         return await this.chatOpenAI(enrichedInput, options);
       }
     } catch (err: any) {
-      if (options?.signal?.aborted) {
+      if (options?.signal?.aborted || isAbortError(err)) {
         return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
       }
+      const iubError = toIUBError(err, 'Agent chat');
+      logError(
+        'chat_failed',
+        iubError,
+        {
+          provider: this.config.provider,
+          model: this.config.model,
+        },
+        this.sessionId
+      );
       const nextModel = await this.cascadeModel(
         this.config.model,
-        'Provider failure auto-recovery',
-        options?.signal
+        iubError.message,
+        options?.signal,
+        iubError.code
       );
       if (nextModel) {
         const retryOpts = { ...options, isCascadeRetry: true };
@@ -1115,6 +1283,8 @@ export class IUBAgent {
       return chalk.yellow(
         '\nAll free model tokens are currently exhausted across all providers. Check the renewal countdown above.'
       );
+    } finally {
+      this.saveSessionState();
     }
   }
 
@@ -1160,8 +1330,13 @@ export class IUBAgent {
     }
 
     if (!this.geminiClient) {
-      throw new Error('Gemini client is not initialized.');
+      throw new IUBError('Gemini client is not initialized.', {
+        code: ErrorCode.CLIENT_NOT_INITIALIZED,
+        retryable: false,
+        provider: 'gemini',
+      });
     }
+    const geminiClient = this.geminiClient;
 
     // Add user message only on initial entry for this turn (not on cascade retries)
     if (!options?.isCascadeRetry) {
@@ -1230,117 +1405,88 @@ export class IUBAgent {
           return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
         }
 
-        let attempts = 0;
-        const maxModelAttempts = 2;
-
-        while (attempts < maxModelAttempts) {
-          if (options?.signal?.aborted) {
-            spinner.stop();
-            return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
-          }
-
-          attempts++;
-          try {
-            response = await this.raceWithTimeoutAndAbort(
-              this.geminiClient.models.generateContent({
+        const timeoutMs = this.getRequestTimeoutMs();
+        try {
+          response = await withRetryAndTimeout(
+            (attemptSignal) =>
+              geminiClient.models.generateContent({
                 model: candidateModel,
                 contents: this.geminiContents,
                 config: {
                   systemInstruction: getSystemPrompt(this.mode),
                   tools: (this.mode === 'plan' ? PLAN_GEMINI_TOOLS : BUILD_GEMINI_TOOLS) as any,
+                  abortSignal: attemptSignal,
                 },
               }),
-              `Gemini API request timed out (${Math.round(this.getRequestTimeoutMs() / 1000)}s)`,
-              options?.signal
-            );
-
-            usedGeminiModel = candidateModel;
-            if (candidateModel !== this.config.model) {
-              spinner.stop();
-              renderCascadeNotice(this.config.model, candidateModel, 'Gemini failover');
-              this.config.model = candidateModel;
-              spinner.start();
+            {
+              label: `Gemini generateContent (${candidateModel})`,
+              signal: options?.signal,
+              timeoutMs,
+              maxAttempts: 3,
+              baseDelayMs: 800,
+              maxDelayMs: 6000,
+              sessionId: this.sessionId,
+              onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+                const note = `${error.code} on [${candidateModel}] • retry ${attempt}/${maxAttempts} in ${Math.ceil(delayMs / 1000)}s...`;
+                spinner.text = chalk.cyan(note);
+                updateFixedBottomStatus(note, { mode: this.mode, model: candidateModel });
+              },
             }
-            this.persistVerifiedActiveModel();
+          );
 
-            lastError = null;
-            break;
-          } catch (err: any) {
-            if (options?.signal?.aborted || err?.message === 'ABORTED_BY_USER') {
-              spinner.stop();
-              return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
-            }
-
-            lastError = err;
-            this.attemptedModelsInCascade.add(candidateModel);
-            const errMsg = err?.message || String(err);
-
-            // Fail fast without sleeping when model quota/availability/auth/timeout occurs
-            const noRetryOnSameModel =
-              errMsg.includes('exceeded your current quota') ||
-              errMsg.includes('free_tier') ||
-              errMsg.includes('RESOURCE_EXHAUSTED') ||
-              errMsg.includes('404') ||
-              errMsg.includes('NOT_FOUND') ||
-              errMsg.includes('no longer available') ||
-              errMsg.includes('API_KEY_INVALID') ||
-              errMsg.includes('401') ||
-              errMsg.includes('403') ||
-              errMsg.includes('timed out') ||
-              errMsg.includes('timeout');
-
-            if (noRetryOnSameModel) {
-              break;
-            }
-
-            const isTransient =
-              errMsg.includes('503') ||
-              errMsg.includes('UNAVAILABLE') ||
-              errMsg.includes('high demand') ||
-              errMsg.includes('429');
-
-            if (!isTransient) {
-              break;
-            }
-
-            if (attempts < maxModelAttempts) {
-              await new Promise((resolve) => setTimeout(resolve, 800));
-            }
+          usedGeminiModel = candidateModel;
+          if (candidateModel !== this.config.model) {
+            spinner.stop();
+            renderCascadeNotice(this.config.model, candidateModel, 'Gemini failover');
+            this.config.model = candidateModel;
+            spinner.start();
           }
-        }
+          this.persistVerifiedActiveModel();
+          logEvent(
+            'gemini_request_success',
+            { model: candidateModel, turn: turnCount },
+            'info',
+            this.sessionId
+          );
 
-        if (response) {
+          lastError = null;
           break;
-        }
+        } catch (err: any) {
+          const iubError = toIUBError(err, `Gemini (${candidateModel})`);
+          if (options?.signal?.aborted || iubError.code === ErrorCode.ABORTED) {
+            spinner.stop();
+            return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
+          }
 
-        if (lastError) {
-          const errMsg = lastError?.message || String(lastError);
-          if (
-            errMsg.includes('API_KEY_INVALID') ||
-            errMsg.includes('403') ||
-            errMsg.includes('401')
-          ) {
+          lastError = iubError;
+          this.attemptedModelsInCascade.add(candidateModel);
+          logError(
+            'gemini_request_failed',
+            iubError,
+            { model: candidateModel, code: iubError.code, turn: turnCount },
+            this.sessionId
+          );
+
+          if (iubError.code === ErrorCode.AUTH) {
             break;
           }
+          // Otherwise try the next fallback candidate model.
         }
       }
 
       spinner.stop();
 
       if (!response) {
-        const errMsg = lastError
-          ? lastError?.message || String(lastError)
-          : 'All Gemini candidates exhausted';
+        const lastIubError = lastError instanceof IUBError ? lastError : undefined;
+        const errorCode = lastIubError?.code ?? ErrorCode.UNKNOWN;
+        const errMsg = lastIubError?.message || 'All Gemini candidates exhausted';
         const retryOpts = { ...options, isCascadeRetry: true };
-        if (
-          errMsg.includes('API_KEY_INVALID') ||
-          errMsg.includes('403') ||
-          errMsg.includes('401')
-        ) {
+        if (errorCode === ErrorCode.AUTH) {
           const nextModel = await this.cascadeModel(
             this.config.model,
-            'Gemini auth error (401/403), cascading to OpenRouter/Custom',
-            options?.signal
+            `Gemini authentication failed: ${errMsg}`,
+            options?.signal,
+            ErrorCode.AUTH
           );
           if (nextModel) {
             if (this.config.provider === 'gemini') {
@@ -1356,10 +1502,9 @@ export class IUBAgent {
         } else {
           const nextModel = await this.cascadeModel(
             usedGeminiModel,
-            errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')
-              ? 'Gemini Rate Limit / Token Quota Exceeded (429)'
-              : 'Gemini Server High Demand / Provider Error',
-            options?.signal
+            `Gemini request failed (${errorCode}): ${errMsg}`,
+            options?.signal,
+            errorCode
           );
           if (nextModel) {
             if (this.config.provider === 'gemini') {
@@ -1526,7 +1671,8 @@ export class IUBAgent {
       const nextModel = await this.cascadeModel(
         this.config.model,
         `Auth error / Missing API key for ${this.config.provider}`,
-        options?.signal
+        options?.signal,
+        ErrorCode.AUTH
       );
       if (nextModel) {
         const retryOpts = { ...options, isCascadeRetry: true };
@@ -1534,7 +1680,11 @@ export class IUBAgent {
           return await this.chatGemini(userInput, retryOpts);
         }
       } else {
-        throw new Error('OpenAI client is not initialized.');
+        throw new IUBError('OpenAI client is not initialized.', {
+          code: ErrorCode.CLIENT_NOT_INITIALIZED,
+          retryable: false,
+          provider: this.config.provider,
+        });
       }
     }
 
@@ -1596,79 +1746,69 @@ export class IUBAgent {
           return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
         }
 
-        if (!this.openAIClient) {
+        const client = this.openAIClient;
+        if (!client) {
           break;
         }
 
         const timeoutMs = this.getRequestTimeoutMs();
         try {
-          completion = await this.raceWithTimeoutAndAbort(
-            this.openAIClient.chat.completions.create(
-              {
-                model: this.config.model,
-                messages: this.openAIMessages,
-                tools: this.mode === 'plan' ? PLAN_OPENAI_TOOLS : BUILD_OPENAI_TOOLS,
-                tool_choice: 'auto',
+          completion = await withRetryAndTimeout(
+            (attemptSignal) =>
+              client.chat.completions.create(
+                {
+                  model: this.config.model,
+                  messages: this.openAIMessages,
+                  tools: this.mode === 'plan' ? PLAN_OPENAI_TOOLS : BUILD_OPENAI_TOOLS,
+                  tool_choice: 'auto',
+                },
+                {
+                  signal: attemptSignal,
+                  timeout: timeoutMs,
+                  maxRetries: 0,
+                }
+              ),
+            {
+              label: `OpenAI chat completion (${this.config.model})`,
+              signal: options?.signal,
+              timeoutMs,
+              maxAttempts: 4,
+              baseDelayMs: 600,
+              maxDelayMs: 8000,
+              maxRetryAfterMs: 20000,
+              sessionId: this.sessionId,
+              onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+                const note = `${error.code} on [${this.config.model}] • retry ${attempt}/${maxAttempts} in ${Math.ceil(delayMs / 1000)}s...`;
+                spinner.text = chalk.cyan(note);
+                updateFixedBottomStatus(note, { mode: this.mode, model: this.config.model });
               },
-              {
-                signal: options?.signal,
-                timeout: timeoutMs,
-              }
-            ),
-            `Provider API request timed out (${Math.round(timeoutMs / 1000)}s)`,
-            options?.signal
+            }
           );
           this.persistVerifiedActiveModel();
+          logEvent(
+            'openai_request_success',
+            { model: this.config.model, provider: this.config.provider, turn: turnCount },
+            'info',
+            this.sessionId
+          );
           break;
-        } catch (err: any) {
-          if (options?.signal?.aborted || err?.message === 'ABORTED_BY_USER') {
+        } catch (rawErr: any) {
+          const err = toIUBError(rawErr, `Provider (${this.config.provider})`);
+          if (options?.signal?.aborted || err.code === ErrorCode.ABORTED) {
             spinner.stop();
             return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
           }
-
-          const errMsg = err?.message || String(err);
-          const lowerErr = errMsg.toLowerCase();
-
-          // Rolling rate limit handling (Groq, OpenRouter, Gemini, Pollinations)
-          const isRateLimit =
-            err?.status === 429 ||
-            lowerErr.includes('429') ||
-            lowerErr.includes('rate limit') ||
-            lowerErr.includes('rate_limit') ||
-            lowerErr.includes('tokens per minute') ||
-            lowerErr.includes('requests per minute') ||
-            lowerErr.includes('tpm') ||
-            lowerErr.includes('rpm') ||
-            lowerErr.includes('too many requests') ||
-            lowerErr.includes('retry after');
-
-          if (isRateLimit && cascadeAttempts < 4) {
-            const matchSeconds =
-              lowerErr.match(/try again in\s+([0-9.]+)\s*s/i) ||
-              lowerErr.match(/retry after\s+([0-9.]+)\s*s/i) ||
-              lowerErr.match(/in\s+([0-9.]+)\s*seconds/i);
-            const waitSec = matchSeconds
-              ? Math.ceil(parseFloat(matchSeconds[1])) + 1
-              : err?.headers?.['retry-after']
-                ? parseInt(err.headers['retry-after'], 10) + 1
-                : 0;
-
-            if (waitSec > 0 && waitSec <= 20) {
-              cascadeAttempts++;
-              for (let rem = waitSec; rem > 0; rem--) {
-                if (options?.signal?.aborted) {
-                  spinner.stop();
-                  return chalk.yellow('\nTask cancelled by user (Escape key pressed).');
-                }
-                const note = `Rolling rate limit cooldown (${rem}s) on [${this.config.model}] • Auto-resuming...`;
-                spinner.text = chalk.cyan(note);
-                updateFixedBottomStatus(note, { mode: this.mode, model: this.config.model });
-                await new Promise((r) => setTimeout(r, 1000));
-              }
-              spinner.text = chalk.cyan(`IUB CLI continuing with [${this.config.model}]...`);
-              continue;
-            }
-          }
+          logError(
+            'openai_request_failed',
+            err,
+            {
+              provider: this.config.provider,
+              model: this.config.model,
+              code: err.code,
+              turn: turnCount,
+            },
+            this.sessionId
+          );
 
           // Handle built-in Zero-Key public endpoint cooldown cleanly without failing multi-step turns
           const isPollinations = Boolean(
@@ -1676,16 +1816,18 @@ export class IUBAgent {
           );
           if (
             isPollinations &&
-            (err?.status === 402 ||
-              lowerErr.includes('free_limit') ||
-              lowerErr.includes('retry after'))
+            (err.status === 402 ||
+              err.code === ErrorCode.QUOTA_EXHAUSTED ||
+              err.code === ErrorCode.RATE_LIMIT)
           ) {
             const hasFasterKey = Boolean(
               this.getKeyForProvider('gemini') || this.getKeyForProvider('openrouter')
             );
             if (!hasFasterKey && cascadeAttempts < 3) {
-              const match = errMsg.match(/retry after\s+(\d+)\s*s/i);
-              const waitSec = Math.min(50, Math.max(5, match ? parseInt(match[1], 10) + 1 : 45));
+              const waitSec =
+                typeof err.retryAfterMs === 'number' && err.retryAfterMs > 0
+                  ? Math.min(50, Math.max(5, Math.ceil(err.retryAfterMs / 1000) + 1))
+                  : 45;
               cascadeAttempts++;
               for (let rem = waitSec; rem > 0; rem--) {
                 if (options?.signal?.aborted) {
@@ -1702,27 +1844,28 @@ export class IUBAgent {
             }
           }
 
-          let cascadeReason = `Server load / Unavailable`;
-          if (lowerErr.includes('free-models-per-day') || lowerErr.includes('free_daily_limit')) {
-            cascadeReason = 'OpenRouter daily free limit reached (free-models-per-day)';
-          } else if (
-            lowerErr.includes('401') ||
-            lowerErr.includes('incorrect api key') ||
-            lowerErr.includes('invalid_api_key') ||
-            lowerErr.includes('user not found') ||
-            lowerErr.includes('authentication failed')
-          ) {
-            cascadeReason = `Auth error (401) on ${this.config.provider}`;
-          } else if (
-            lowerErr.includes('402') ||
-            lowerErr.includes('insufficient balance') ||
-            lowerErr.includes('insufficient_quota')
-          ) {
-            cascadeReason = `402 Insufficient Balance on ${this.config.provider}`;
-          } else if (lowerErr.includes('429') || lowerErr.includes('rate limit')) {
-            cascadeReason = 'Daily free token quota / Rate limit reached (429)';
-          } else {
-            cascadeReason = `Provider auto-failover: ${errMsg.slice(0, 60)}`;
+          let cascadeReason: string;
+          switch (err.code) {
+            case ErrorCode.QUOTA_EXHAUSTED:
+              cascadeReason = `Quota exhausted on ${this.config.provider}: ${err.message.slice(0, 80)}`;
+              break;
+            case ErrorCode.AUTH:
+              cascadeReason = `Auth error on ${this.config.provider}: ${err.message.slice(0, 80)}`;
+              break;
+            case ErrorCode.RATE_LIMIT:
+              cascadeReason = `Rate limit / token quota reached: ${err.message.slice(0, 80)}`;
+              break;
+            case ErrorCode.MODEL_UNAVAILABLE:
+              cascadeReason = `Model unavailable: ${err.message.slice(0, 80)}`;
+              break;
+            case ErrorCode.SERVER_ERROR:
+              cascadeReason = `Server load / unavailable: ${err.message.slice(0, 80)}`;
+              break;
+            case ErrorCode.TIMEOUT:
+              cascadeReason = `Provider request timed out: ${err.message.slice(0, 80)}`;
+              break;
+            default:
+              cascadeReason = `Provider auto-failover (${err.code}): ${err.message.slice(0, 60)}`;
           }
 
           cascadeAttempts++;
@@ -1730,7 +1873,8 @@ export class IUBAgent {
           const nextModel = await this.cascadeModel(
             this.config.model,
             cascadeReason,
-            options?.signal
+            options?.signal,
+            err.code
           );
           if (nextModel) {
             if ((this.config.provider as string) === 'gemini') {
@@ -1741,11 +1885,7 @@ export class IUBAgent {
             continue;
           }
 
-          if (
-            lowerErr.includes('401') ||
-            lowerErr.includes('invalid_api_key') ||
-            lowerErr.includes('user not found')
-          ) {
+          if (err.code === ErrorCode.AUTH) {
             return chalk.red(
               `\nAPI Key Error: Authentication failed for ${this.config.provider}.\n` +
                 `Please run ${chalk.yellow('/provider')} or ${chalk.yellow('/config')} to configure a valid key.`
@@ -1796,7 +1936,11 @@ export class IUBAgent {
           }
           continue;
         }
-        throw new Error('No response returned from the model.');
+        throw new IUBError('No response returned from the model.', {
+          code: ErrorCode.EMPTY_RESPONSE,
+          retryable: false,
+          provider: this.config.provider,
+        });
       }
 
       const message = choice.message;

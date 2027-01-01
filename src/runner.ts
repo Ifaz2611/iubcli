@@ -19,6 +19,8 @@ import { handleInput, normalizePromptInput, type CommandContext } from './comman
 import { attachEscapeListener } from './escape.js';
 import { gracefulExit } from './lifecycle.js';
 import type { ImagePayload } from './image.js';
+import { formatErrorForUser } from './errors.js';
+import { logError } from './crashlog.js';
 
 export async function runSinglePrompt(
   prompt: string,
@@ -55,7 +57,13 @@ export async function runSinglePrompt(
     if (abortController.signal.aborted) {
       renderInterruptedNotice();
     } else {
-      console.error(chalk.red(`\nError: ${err.message}\n`));
+      logError(
+        'single_prompt_failed',
+        err,
+        { sessionId: agent.getSessionId() },
+        agent.getSessionId()
+      );
+      console.error(chalk.red(`\nError: ${formatErrorForUser(err)}\n`));
       process.exitCode = 1;
     }
   } finally {
@@ -195,7 +203,13 @@ export async function runInteractiveLoop(options: InteractiveLoopOptions): Promi
       if (abortController.signal.aborted || hasAborted) {
         // Notice already rendered immediately upon Escape press
       } else {
-        console.error(chalk.red(`\nAgent Error: ${err.message}\n`));
+        logError(
+          'agent_turn_failed',
+          err,
+          { sessionId: agent.getSessionId() },
+          agent.getSessionId()
+        );
+        console.error(chalk.red(`\nAgent Error: ${formatErrorForUser(err)}\n`));
       }
     } finally {
       detachEscape();

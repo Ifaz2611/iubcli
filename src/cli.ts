@@ -52,6 +52,11 @@ export function createProgram(): Command {
     .option('--mesh-token <token>', 'Shared authentication token for mesh')
     .option('--no-mesh', 'Disable cross-instance mesh networking')
     .option('--mobile', 'Force compact mobile layout for narrow terminal displays')
+    .option('--resume [sessionId]', 'Resume the most recent session or a specific saved session id')
+    .option(
+      '--no-restore-session',
+      'Start a fresh session instead of auto-restoring the latest one'
+    )
     .action(async (options) => {
       if (options.mobile) {
         setMobileMode(true);
@@ -123,6 +128,35 @@ export function createProgram(): Command {
       const initialMode: 'build' | 'plan' = rawMode === 'plan' ? 'plan' : 'build';
       const agent = new IUBAgent(config, initialMode);
 
+      // Resume a persisted session: explicit --resume [id], or auto-restore the
+      // latest session in interactive mode so restarting never loses context.
+      if (options.resume !== undefined && options.resume !== false) {
+        const targetId = typeof options.resume === 'string' ? options.resume : undefined;
+        const restored = agent.restoreSession(targetId);
+        if (restored) {
+          console.log(
+            chalk.cyan(
+              `\nResumed session ${restored.id} (${restored.turns} messages, ${restored.mode.toUpperCase()} mode).\n`
+            )
+          );
+        } else {
+          console.log(
+            chalk.yellow(
+              `\nNo session found${targetId ? ` for "${targetId}"` : ''}. Starting a fresh session.\n`
+            )
+          );
+        }
+      } else if (!options.prompt && options.restoreSession !== false) {
+        const restored = agent.restoreLatestSession();
+        if (restored && restored.turns > 0) {
+          console.log(
+            chalk.cyan(
+              `\nRestored session ${restored.id} (${restored.turns} messages, ${restored.mode.toUpperCase()} mode).\n`
+            )
+          );
+        }
+      }
+
       // Initialize Cross-Instance Mesh Node
       let meshNode: MeshNode | null = null;
       if (options.mesh !== false) {
@@ -130,7 +164,7 @@ export function createProgram(): Command {
           role: options.role,
           port: parsedMeshPort,
           token: options.meshToken,
-          mode: initialMode,
+          mode: agent.getMode(),
           model: config.model,
           provider: config.provider,
           workspace: process.cwd(),

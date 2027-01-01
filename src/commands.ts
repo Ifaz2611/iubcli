@@ -33,6 +33,7 @@ import {
   renderAllTokensExhaustedReport,
 } from './ui.js';
 import { detectProjectContext } from './detector.js';
+import { getCrashLogPath, readRecentLogEntries } from './crashlog.js';
 
 export interface CommandContext {
   getConfig(): IUBCLIConfig;
@@ -399,6 +400,7 @@ export async function handleInput(trimmed: string, ctx: CommandContext): Promise
     const mem = agent.getHistoryStats();
     console.log('\n' + chalk.bold.hex('#00A3FF')('Active Session Status (OpenCode Style)'));
     console.log(chalk.dim('─'.repeat(60)));
+    console.log(`  ${chalk.gray('Session ID:')}     ${chalk.cyan(agent.getSessionId())}`);
     console.log(`  ${chalk.gray('Provider:')}       ${chalk.bold(formatProviderLabel(config))}`);
     console.log(`  ${chalk.gray('Active Model:')}   ${chalk.cyan.bold(config.model)}`);
     console.log(
@@ -413,6 +415,70 @@ export async function handleInput(trimmed: string, ctx: CommandContext): Promise
       `  ${chalk.gray('Memory Turns:')}   ${chalk.cyan(mem.openAIMessageCount + mem.geminiTurnCount)} turns`
     );
     console.log(chalk.dim('─'.repeat(60)) + '\n');
+    return { type: 'continue' };
+  }
+
+  if (lowerCmd === '/sessions') {
+    const sessions = agent.listSavedSessions();
+    if (sessions.length === 0) {
+      console.log(chalk.yellow('\nNo saved sessions found for this workspace yet.\n'));
+    } else {
+      console.log('\n' + chalk.bold.hex('#00A3FF')('Saved Sessions (newest first)'));
+      console.log(chalk.dim('─'.repeat(70)));
+      sessions.forEach((s, idx) => {
+        const modeBadge = s.mode === 'plan' ? chalk.yellow('PLAN') : chalk.green('BUILD');
+        const current = s.id === agent.getSessionId() ? chalk.green(' (active)') : '';
+        console.log(
+          `  ${chalk.cyan(`${idx + 1}.`)} ${chalk.bold(s.id)}${current} ${chalk.dim(`[${modeBadge}]`)} ${chalk.gray(`${s.messageCount} msgs`)}`
+        );
+        console.log(
+          `     ${chalk.gray(s.updatedAt)} • ${chalk.cyan(s.model)} ${chalk.gray(`(${s.provider})`)}`
+        );
+        console.log(`     ${chalk.white(s.preview)}`);
+      });
+      console.log(chalk.dim('─'.repeat(70)));
+      console.log(
+        chalk.gray('  Resume with ') +
+          chalk.cyan('/resume') +
+          chalk.gray(' (most recent) or ') +
+          chalk.cyan('/resume <id|number>') +
+          '\n'
+      );
+    }
+    return { type: 'continue' };
+  }
+
+  if (lowerCmd === '/resume' || lowerCmd.startsWith('/resume ')) {
+    const arg = trimmed.slice('/resume'.length).trim();
+    const sessions = agent.listSavedSessions();
+    let targetId: string | undefined;
+
+    if (arg) {
+      const numericIndex = Number(arg);
+      if (Number.isInteger(numericIndex) && numericIndex >= 1 && numericIndex <= sessions.length) {
+        targetId = sessions[numericIndex - 1].id;
+      } else {
+        const exact = sessions.find((s) => s.id === arg);
+        const prefix = sessions.find((s) => s.id.startsWith(arg));
+        targetId = exact?.id || prefix?.id || arg;
+      }
+    }
+
+    const restored = agent.restoreSession(targetId);
+    if (!restored) {
+      console.log(
+        chalk.yellow(
+          `\nNo session found${targetId ? ` for "${targetId}"` : ''}. Run ${chalk.cyan('/sessions')} to list saved sessions.\n`
+        )
+      );
+    } else {
+      ctx.setMode(restored.mode);
+      console.log(
+        chalk.green(
+          `\nResumed session ${chalk.bold(restored.id)} (${restored.turns} messages, ${restored.mode.toUpperCase()} mode).\n`
+        )
+      );
+    }
     return { type: 'continue' };
   }
 
@@ -513,6 +579,38 @@ export async function handleInput(trimmed: string, ctx: CommandContext): Promise
   if (lowerCmd === '/clear' || lowerCmd === '/cls' || lowerCmd === '/reset') {
     agent.resetHistory();
     console.log(chalk.green('Conversation history cleared! Session memory reset.\n'));
+    return { type: 'continue' };
+  }
+
+  if (lowerCmd === '/logs' || lowerCmd === '/log' || lowerCmd.startsWith('/logs ')) {
+    const arg = trimmed.split(/\s+/)[1];
+    const count =
+      arg && Number.isInteger(Number(arg)) ? Math.min(200, Math.max(1, Number(arg))) : 20;
+    const entries = readRecentLogEntries(count);
+    if (entries.length === 0) {
+      console.log(chalk.yellow(`\nNo log entries found at ${getCrashLogPath()}.\n`));
+    } else {
+      console.log('\n' + chalk.bold.hex('#00A3FF')(`Recent Crash Log Entries (${entries.length})`));
+      console.log(chalk.dim('─'.repeat(70)));
+      for (const entry of entries) {
+        const level = String(entry.level || 'info').toUpperCase();
+        const levelText =
+          level === 'ERROR' || level === 'FATAL'
+            ? chalk.red(level)
+            : level === 'WARN'
+              ? chalk.yellow(level)
+              : chalk.cyan(level);
+        const ts = String(entry.ts || '');
+        const event = String(entry.event || '');
+        const code = entry.code ? ` [${String(entry.code)}]` : '';
+        const error = (entry.error as any)?.message;
+        const message = error ? ` — ${String(error).slice(0, 90)}` : '';
+        console.log(
+          `  ${chalk.gray(ts)} ${levelText} ${chalk.bold(event)}${chalk.yellow(code)}${chalk.white(message)}`
+        );
+      }
+      console.log(chalk.dim('─'.repeat(70)) + '\n');
+    }
     return { type: 'continue' };
   }
 
